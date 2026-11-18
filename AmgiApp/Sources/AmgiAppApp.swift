@@ -5,7 +5,9 @@ import WidgetFeature
 import AppIntents
 import AppIntentsFeature
 #if os(macOS)
+import AmgiAppCore
 import AppKit
+import MCPFeature
 #endif
 #if os(iOS)
 import UIKit
@@ -34,7 +36,24 @@ struct AnkiAppApp: App {
     @UIApplicationDelegateAdaptor(AmgiIOSAppDelegate.self) private var appDelegate
     #endif
 
-    init() { AmgiRoot.bootstrap() }
+    init() {
+        #if os(macOS)
+        // Background launch (started by the bundled ijuka-mcp helper when it
+        // needs the MCP socket): no Dock icon and no window — the app only
+        // serves agents. Set the activation policy before SwiftUI creates
+        // any window.
+        if AppLaunchMode.isMCPBackgroundLaunch {
+            // NSApp is still nil inside App.init; force the shared instance so
+            // the policy is set before SwiftUI creates any window.
+            _ = NSApplication.shared
+            NSApp.setActivationPolicy(.accessory)
+        }
+        #endif
+        AmgiRoot.bootstrap()
+        #if os(macOS)
+        MCPAgentServerBootstrap.start()
+        #endif
+    }
     var body: some Scene {
         #if os(macOS)
         AmgiRoot.scenes.commands {
@@ -113,6 +132,26 @@ private final class AmgiAppDelegate: NSObject, NSApplicationDelegate {
         // Start the Sparkle updater (feed URL, EdDSA public key and the
         // automatic-checks flag come from Info.plist).
         MacSparkleUpdater.start()
+        if AppLaunchMode.isMCPBackgroundLaunch {
+            NSApp.setActivationPolicy(.accessory)
+            hideWindows()
+            // SwiftUI may order the WindowGroup window front after this point.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                self?.hideWindows()
+            }
+        }
+    }
+
+    func applicationShouldHandleReopen(_ application: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        // The user opened Ijuka normally (Finder, `open`, Dock) while a
+        // background instance started by the MCP helper is running: become a
+        // normal app with a window.
+        MCPAgentServerBootstrap.promoteToForegroundIfBackground()
+        return true
+    }
+
+    private func hideWindows() {
+        for window in NSApp.windows { window.setIsVisible(false) }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {

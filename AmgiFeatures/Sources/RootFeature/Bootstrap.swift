@@ -68,13 +68,11 @@ public enum AmgiRoot {
         // first frame made cold launch scale with collection size. It remains
         // available as an explicit action in Settings > Maintenance.
         //
-        // The open itself is deliberately NON-fatal: MCP helper sessions
-        // legitimately hold the collection while the app is closed (rslib's
-        // exclusive lock), so `openCollection` can fail on launch with
-        // "already open". A `try!` here was a guaranteed launch crash; the
-        // busy screen + background retry in `CollectionLaunchState` degrades
-        // gracefully instead, and the helpers switch to bridged mode as soon
-        // as the open succeeds.
+        // The open itself is deliberately NON-fatal: another process can
+        // legitimately hold the collection (rslib's exclusive lock), so
+        // `openCollection` can fail on launch with "already open". A `try!`
+        // here was a guaranteed launch crash; the busy screen + background
+        // retry in `CollectionLaunchState` degrades gracefully instead.
         var openError: String?
         var launchBackend: AnkiBackend?
         do {
@@ -115,8 +113,6 @@ public enum AmgiRoot {
                 switch origin {
                 case .localUser:
                     reason = "Local collection change"
-                case .helperMutation:
-                    reason = "Agent (MCP) collection change"
                 case .remoteSync:
                     // SyncCoordinator owns the post-sync widget write; this
                     // invalidation is only for the shared UI cache.
@@ -125,7 +121,7 @@ public enum AmgiRoot {
                     return
                 }
                 WidgetRefreshCoordinator.shared.request(reason: reason)
-                if origin == .localUser || origin == .helperMutation {
+                if origin == .localUser {
                     syncCoordinator.requestAutomaticSync(reason: reason)
                 }
             }
@@ -148,8 +144,6 @@ public enum AmgiRoot {
         // Started *after* `prepareDependencies` so the loop's task inherits
         // the opened backend (see `startMacWidgetRefreshLoop`).
         startMacWidgetRefreshLoop()
-        observeHelperMutations()
-        MCPBridgeServer.start()
         #endif
     }
 

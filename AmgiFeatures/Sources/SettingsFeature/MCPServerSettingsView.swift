@@ -1,6 +1,5 @@
 import AmgiTheme
 import AmgiUI
-import AmgiAppCore
 import AnkiKit
 import SwiftUI
 #if os(macOS)
@@ -8,8 +7,8 @@ import AppKit
 #endif
 
 /// Agent access settings — deliberately free of implementation
-/// vocabulary where possible. This pane explains setup and answers: who may connect, how much they
-/// may do, and how to point an assistant at Ijuka.
+/// vocabulary where possible. This pane explains setup and answers: who may
+/// connect, how much they may do, and how to point an assistant at Ijuka.
 #if os(macOS)
 struct MCPServerSettingsView: View {
     @State private var manager = MCPManager.shared
@@ -24,7 +23,6 @@ struct MCPServerSettingsView: View {
     private var form: some View {
         Form {
             accessSection
-            profileSection
             setupSection
         }
     }
@@ -41,9 +39,6 @@ struct MCPServerSettingsView: View {
                     Text("Do everything, including delete").tag(ToolTier.full)
                 }
                 .pickerStyle(.radioGroup)
-
-                Toggle("Allow changes while Ijuka is open", isOn: allowsWritesBinding)
-                Toggle("Keep an automatic backup before any deletion", isOn: snapshotsBinding)
             }
         } header: {
             Text("Agent Access")
@@ -62,61 +57,63 @@ struct MCPServerSettingsView: View {
         case .safeWrite:
             return "Assistants can create and edit notes, manage tags, decks, media, and settings. Deletions stay locked."
         case .full:
-            return "Assistants can also delete notes and decks. A backup is taken first when enabled above."
-        }
-    }
-
-    // MARK: Profile exposure
-
-    private var profileSection: some View {
-        Section("Which collection to share") {
-            Picker("Collection", selection: profileBinding) {
-                Text("The one you're using").tag(String?.none)
-                ForEach(AccountStore.shared.accounts) { account in
-                    Text(account.displayName).tag(String?.some(account.id))
-                }
-            }
+            return "Assistants can also delete notes and decks. A backup is taken first."
         }
     }
 
     // MARK: Setup instructions
 
-    /// The single industry-standard registration. Every MCP client
-    /// speaks stdio + `uvx` — no per-client formats, no absolute paths.
+    /// The helper ships inside the app bundle at a stable path; each client
+    /// gets a copyable one-liner. Ijuka is sandboxed, so it does not write
+    /// other apps' config files — copy only.
     private var setupSection: some View {
         Section {
-            Group {
-                ForEach(manager.connectionSnippets) { snippet in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(snippet.label)
-                                .amgiFont(.captionBold)
-                                .foregroundStyle(palette.textSecondary)
-                            Spacer()
-                            Button(copiedLabel == snippet.id ? "Copied" : "Copy") {
-                                copy(snippet.text, label: snippet.id)
-                            }
-                        }
-                        Text(snippet.text)
-                            .font(.system(size: 11, design: .monospaced))
-                            .textSelection(.enabled)
-                            .padding(8)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(
-                                RoundedRectangle(cornerRadius: AmgiRadius.small)
-                                    .fill(palette.textSecondary.opacity(0.12))
-                            )
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Helper")
+                        .amgiFont(.captionBold)
+                        .foregroundStyle(palette.textSecondary)
+                    Spacer()
+                    Button(copiedLabel == "helper" ? "Copied" : "Copy") {
+                        copy(manager.helperPath, label: "helper")
                     }
                 }
+                Text(manager.helperPath)
+                    .font(.system(size: 11, design: .monospaced))
+                    .textSelection(.enabled)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: AmgiRadius.small)
+                            .fill(palette.textSecondary.opacity(0.12))
+                    )
             }
-            if manager.detectedHelperPath == nil {
-                Text("Install the standalone MCP helper before connecting your assistant.")
-                    .foregroundStyle(palette.textSecondary)
+            ForEach(manager.connectionSnippets) { snippet in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(snippet.label)
+                            .amgiFont(.captionBold)
+                            .foregroundStyle(palette.textSecondary)
+                        Spacer()
+                        Button(copiedLabel == snippet.id ? "Copied" : "Copy") {
+                            copy(snippet.text, label: snippet.id)
+                        }
+                    }
+                    Text(snippet.text)
+                        .font(.system(size: 11, design: .monospaced))
+                        .textSelection(.enabled)
+                        .padding(8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: AmgiRadius.small)
+                                .fill(palette.textSecondary.opacity(0.12))
+                        )
+                }
             }
         } header: {
             Text("Connect an AI assistant")
         } footer: {
-                Text("Works with any MCP client (Claude, Cursor, Codex, Zed, Gemini, Qwen, …): choose STDIO, select uvx, and copy the Parameters below — or paste the JSON. The launcher requires the standalone MCP helper to be installed. Works whether Ijuka is open or not.")
+            Text("Point your MCP client at the bundled helper (STDIO). Ijuka serves the tools itself, whether the app is open or not — the helper starts it in the background when needed. The shared collection is always the profile you are using in Ijuka.")
         }
     }
 
@@ -142,24 +139,6 @@ struct MCPServerSettingsView: View {
         Binding(
             get: { manager.settings.tier },
             set: { newValue in manager.update { $0.tier = newValue } }
-        )
-    }
-    private var allowsWritesBinding: Binding<Bool> {
-        Binding(
-            get: { manager.settings.allowsWritesWhileAppRunning },
-            set: { newValue in manager.update { $0.allowsWritesWhileAppRunning = newValue } }
-        )
-    }
-    private var snapshotsBinding: Binding<Bool> {
-        Binding(
-            get: { manager.settings.snapshotsBeforeDestructive },
-            set: { newValue in manager.update { $0.snapshotsBeforeDestructive = newValue } }
-        )
-    }
-    private var profileBinding: Binding<String?> {
-        Binding(
-            get: { manager.settings.profileID },
-            set: { newValue in manager.update { $0.profileID = newValue } }
         )
     }
 }

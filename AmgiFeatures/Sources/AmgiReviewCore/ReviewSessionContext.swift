@@ -1,14 +1,14 @@
 package import AnkiKit
 package import Foundation
 
-/// Process-wide holder of the live review-session snapshot, read by
-/// `MCPBridgeServer` when the helper asks for session state over
-/// `mcp.sock`. Lock-based (not actor-isolated) because the bridge's
-/// accept loop runs on a dedicated Foundation thread.
+/// Process-wide holder of the live review-session snapshot, read by the
+/// in-app MCP server's `get_review_context` device tool (MCPFeature) and by
+/// the assistant. Lock-based (not actor-isolated) so any thread can publish
+/// or read it.
 ///
 /// The watch app also builds `ReviewSession`s, but on the watch this
-/// type simply publishes into the watch's own memory — the Mac helper
-/// reads the Mac process, so there is no cross-device concern.
+/// type simply publishes into the watch's own memory — there is no
+/// cross-device concern.
 package final class ReviewSessionContext: @unchecked Sendable {
     package static let shared = ReviewSessionContext()
 

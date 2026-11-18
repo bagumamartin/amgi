@@ -130,7 +130,7 @@ dictionary UI, widgets.
 | `AmgiUI` (./AmgiUI) | Shared SwiftUI components built on `AmgiTheme`. |
 | `EPUBKit` (./Libraries/EPUBKit) | Vendored MIT-licensed EPUB parser; consumed only by `AmgiReaderEPUB`. |
 | `AmgiAppCore` (./AmgiFeatures) | The engine-free sink: preferences (`ReviewPreferences`, `ReaderPreferences`, `SyncPreferences`), `AccountStore`, app-group keys, `WidgetSnapshot(+Store)`, `StreakCalculator`, `CardFlag`. Deps: `AnkiKit`, `Sharing`. **Must never gain an `AnkiClients` dependency** — the widget and watch extensions link it, and that edge would drag the Rust engine into both. |
-| `AmgiAppShared` (./AmgiFeatures) | The engine-touching half of the sink for iOS/iPadOS and macOS: `CollectionStore`, import/export review, sharing, card context menus, widget writes, and deck import. It remains unavailable to watchOS so `AmgiAppCore` can stay engine-free. |
+| `AmgiAppShared` (./AmgiFeatures) | The engine-touching half of the sink for iOS/iPadOS and macOS: `CollectionStore`, import/export review, sharing, card context menus, widget writes, deck import, and `AgentToolRunner` — the one plan/commit runner for the tool core's manifest tools that both the in-app assistant (`AssistantToolRegistry`) and the Mac MCP server run through (reads call the core once; writes plan, then commit with the plan token under the review-session guard; destructive adds `confirm: true`). It remains unavailable to watchOS so `AmgiAppCore` can stay engine-free. |
 | `AmgiCharts` (./AmgiFeatures) | Pure chart/heatmap views over `GraphsSnapshot` + palette. No `AnkiClients` path, so its previews render without linking the xcframework. **Compiled for watchOS in its entirety** — the watch links the product, so every file here must be watchOS-clean, not just the ones the watch renders. |
 | `TemplatesFeature` (./AmgiFeatures) | Card-template editor (`DeckTemplateListView`, `TemplateEditorView`, `TemplateSourceEditor`, …). Lifted out of `Decks/` to close the Decks↔Review cycle; consumed by Settings and Review. |
 | `StatsFeature` (./AmgiFeatures) | Stats dashboard — `StatsDashboardView` Container / `StatsDashboardContent` + `State` enum / `StatsDashboardModel`. Deps: `AmgiCharts`, `AnkiClients`. |
@@ -140,7 +140,8 @@ dictionary UI, widgets.
 | `AmgiReviewCore` (./AmgiFeatures) | The review state machine (`ReviewSession`) + `TemplateRenderOverrides`. Watch-shared: `AmgiWatchApp` links it, so it must stay watchOS-clean — no `AmgiAppShared`, no UI, guard UIKit with `#if canImport(UIKit)`. Exists because project.yml used to cherry-pick these files into the watch target by path, compiling them twice as two distinct types. Same role `AmgiCharts` plays for stats. |
 | `ReviewFeature` (./AmgiFeatures) | The review screen: WebKit card host, flip chrome, rating bar, native renderer, render-mode UI. Engine logic belongs in `AmgiReviewCore`, presentation here. Public surface is now **zero items, all `package`** (narrowed 2026-08-29 with `RootFeature` inside the package): `ReviewView`, `CardWebViewContentAlignment`, and the `CardRenderEngine` display helpers are all `package` — consumed from within the package by `RootFeature`, `DecksFeature`, and `SettingsFeature`. Deliberately does **not** import `ReaderFeature`: it takes the dictionary popup from `EnvironmentValues.lookupPopup` instead, which is what keeps it (and Decks) out of the Cxx chain. Don't re-add the import. |
 | `DecksFeature` (./AmgiFeatures) | Deck list, deck detail, deck config + FSRS simulator, profile picker. Public surface is now **zero items, all `package`** (narrowed 2026-08-29 with `RootFeature` inside the package): `DeckListView` is `package` — `RootFeature` is the only consumer, and it's in the same package. `DeckListView.init` takes `onSwitchProfile` because `switchProfile(to:)` is composition-root work (closes/reopens the collection, cancels sync, flips the keychain anchor) and now lives in `AmgiFeatures/Sources/RootFeature/ProfileSwitching.swift`. No Cxx settings — it left the chain when `ReviewFeature` did, with no source change of its own. |
-| `SettingsFeature` (./AmgiFeatures) | The Settings root plus every screen it pushes to (appearance, accounts, sync, review behaviour, card rendering, reader display, code editor, template overrides, database maintenance, empty cards, media check, backups, about) and the shared `SettingsRow`/`SettingsControls` chrome. Public surface is now **zero items, all `package`** (narrowed 2026-08-29 with `RootFeature` inside the package): `SettingsView` is `package` — `RootFeature` is the only consumer, and it's in the same package. It is the app's fan-in point, so it depends on nearly every other feature — inherent to a settings screen, not a layering smell. Two consequences: it's in the **Cxx chain** (imports `ReaderFeature`), and it's the only `*Feature` that imports `AnkiBackend` (`MaintenanceModel.resetEverything` needs `closeCollection()`; `AnkiClients` already links it, so this costs no new linkage). `SettingsView.init` takes `onSwitchProfile` for the same reason `DeckListView.init` does. Extracted 2026-08-18. |
+| `SettingsFeature` (./AmgiFeatures) | The Settings root plus every screen it pushes to (appearance, accounts, sync, review behaviour, card rendering, reader display, code editor, template overrides, database maintenance, empty cards, media check, backups, about) and the shared `SettingsRow`/`SettingsControls` chrome. Public surface is now **zero items, all `package`** (narrowed 2026-08-29 with `RootFeature` inside the package): `SettingsView` is `package` — `RootFeature` is the only consumer, and it's in the same package. It is the app's fan-in point, so it depends on nearly every other feature — inherent to a settings screen, not a layering smell. Two consequences: it's in the **Cxx chain** (imports `ReaderFeature`), and it's the only `*Feature` that imports `AnkiBackend` (`MaintenanceModel.resetEverything` needs `closeCollection()`; `AnkiClients` already links it, so this costs no new linkage). `SettingsView.init` takes `onSwitchProfile` for the same reason `DeckListView.init` does. Extracted 2026-08-18. It also hosts the agent-access settings screen (`MCPServerSettingsView` + `MCPManager`: the `mcp.json` master switch/tier and the copyable registration snippets for the bundled helper). |
+| `MCPFeature` (./AmgiFeatures) | The in-app MCP server, **macOS only** (every file is `#if os(macOS)`): MCP JSON-RPC 2025-11-25 via the swift-sdk on `mcp.sock` in the app-group container, one SDK `Server` per connection with a custom socket `Transport`. Every connection is peer-checked before it is served (`MCPPeerCheck`: same uid via getpeereid AND the peer pid's code signature matches a requirement on the bundled helper's identifier + our team). `tools/list` is the core manifest filtered by the `mcp.json` tier; `tools/call` runs through the shared `AgentToolRunner` (writes plan+commit directly, no review sheet, under the review-session guard) and maps results to `structuredContent` + text, errors to `isError: true` with the typed `AgentToolError`. Sends `notifications/tools/list_changed` when the tier or the active profile changes. Started from the app target via `MCPAgentServerBootstrap.start()`; linked only into the Mac build (`destinationFilters: [macOS]` in project.yml), so the MCP SDK never reaches iOS/watch. Deliberately its own target rather than part of SettingsFeature: it imports no Cxx-mode module, so it stays out of the Cxx chain and keeps compilation caching. See "Local MCP on Mac" below. |
 | `WidgetFeature` (./AmgiFeatures) | Everything the iOS widget extension does: the `AmgiWidget` `Widget`, its `AmgiWidgetIntent` AppIntents configuration + `DeckEntity` query, the `AppIntentTimelineProvider` that replays `WidgetSnapshot.projectedEntries`, and the three family views. Only `@main AmgiWidgetBundle` stays in the `AmgiWidget` target. Public surface is `AmgiWidget` alone. Deps: `AmgiAppCore`, `AmgiTheme` — **must never gain `AnkiClients`**; the widget is a separate process that reads the app group and has no business reaching the Rust engine. Extracted 2026-08-16. |
 | `WatchFeature` (./AmgiFeatures) | Every screen the watchOS app renders: `WatchContentView`, `WatchDeckListView`, `WatchDeckDetailView`, `WatchReviewView`, `WatchStatsView`, `WatchLoginView`, `DeckCountsView`. Only `@main WatchApp` stays in the `AmgiWatchApp` target, holding the backend/collection bootstrap — same split as `WidgetFeature`. Public surface is `WatchContentView` + `WatchLoginView`. Deps: `AmgiCharts`, `AmgiReviewCore`, `AnkiKit`/`AnkiClients`/`AnkiBackend`/`AnkiSync`/`AmgiCardWeb`, `AmgiTheme`. **Must stay watchOS-clean** — no `AmgiAppShared`, no iOS-only API. Extracted 2026-08-23. |
 | `RootFeature` (./AmgiFeatures) | The composition root: `RootView` (root composition + the `MainTabView` tab bar it hosts), `StartupErrorView`, and dependency bootstrap (`AmgiRoot.bootstrap()`, `openCollection`, `switchProfile`). The only iOS-app-facing product — `AmgiApp/Sources/AmgiAppApp.swift` imports nothing else. Public surface is `RootView`, `AmgiRoot`/`AmgiRoot.bootstrap()` — kept `public` because the app target links this product directly, the same reason `WidgetFeature`/`WatchFeature` keep theirs. In the **Cxx chain** (imports `ReaderFeature`). Extracted 2026-08-29, which is what let every other `*Feature` module narrow from `public` to `package` (see the narrowing entry below). |
@@ -612,6 +613,59 @@ then serves the appcast, and the Mac app updates itself through Sparkle.
 The root and sibling SPM packages support macOS, but the app target still needs an
 Xcode destination build because it composes UIKit/AppKit, widgets, extensions,
 and signing. Use the `AmgiApp` scheme for iOS/iPadOS and `AmgiAppMac` for macOS.
+
+## Local MCP on Mac
+
+External AI clients (Claude Code, Cursor, Codex) reach Ijuka's tool core through
+MCP served **by the app itself** — one process owns the collection, always.
+
+```
+client ──stdio──> Ijuka.app/Contents/MacOS/ijuka-mcp ──unix socket──> Ijuka.app (MCPFeature)
+                       (bundled helper, unsandboxed,            mcp.sock in the app-group container
+                        forwards bytes, starts the app          SDK Server per connection, peer-checked,
+                        in the background when needed)            tools from the core manifest (service 201)
+```
+
+- **Server** (`AmgiFeatures/Sources/MCPFeature`, macOS-only target): MCP
+  JSON-RPC 2025-11-25 via the swift-sdk, on `mcp.sock` in the app-group
+  container next to the profiles. Bind uses a relative path after chdir
+  (sun_path is 104 bytes). Each accepted connection must pass `MCPPeerCheck`:
+  `getpeereid` uid == ours, and the peer pid's `SecCode` (guest attribute)
+  matches `identifier "ijuka-mcp" and certificate
+  leaf[subject.OU] = "<team>" and anchor trusted` (bare Mach-O tools get no embedded Info.plist, so the helper signature identifier is its filename; the team check pins it to our signing identity). `tools/list` = manifest
+  entries the `mcp.json` tier allows; `tools/call` goes through the shared
+  `AgentToolRunner` (AmgiAppShared) — reads run, writes plan+commit directly
+  under the review-session guard, destructive needs the full tier and carries
+  `confirm: true` (the core enforces it). Results are `structuredContent` +
+  short text; errors are `isError: true` with the typed `AgentToolError`.
+  `notifications/tools/list_changed` is sent when the tier or active profile
+  changes. The server follows the app's active profile (the runner uses the
+  live backend). `get_review_context` (non-portable) is served in-process from
+  `ReviewSessionContext`.
+- **Settings** (`mcp.json` in the group container): master switch + tier
+  (`readOnly`/`safeWrite`/`full`, mapped to core tiers read/write/full), read
+  strictly per request — malformed fails closed. Written by the settings pane
+  (`MCPServerSettingsView`), which posts `.amgiMCPSettingsChanged`.
+- **Helper** (`Sources/IjukaMCP`, target `IjukaMCPHelper`, embedded at
+  `Contents/MacOS/ijuka-mcp`): a ~150-line stdio↔socket forwarder. Plain
+  Foundation/Darwin only — no engine, no tool code, never opens the
+  collection. It is the only unsandboxed binary in the bundle (no
+  entitlements; Hardened Runtime comes from the project setting). If the
+  socket does not answer it launches the app with `--mcp-background` via
+  NSWorkspace (activation off) and waits ~20 s for the socket.
+- **Background launch**: with `--mcp-background` (`AppLaunchMode` in
+  AmgiAppCore) the app sets activation policy `.accessory` (no Dock icon) and
+  hides its windows, serves MCP, and quits after 10 idle minutes. A normal
+  launch while it runs (`applicationShouldHandleReopen`) promotes it back to
+  `.regular` with its window.
+- **Registration**: the settings screen shows the stable helper path and
+  copyable one-liners (`claude mcp add ijuka -- "<path>"`, Cursor/Codex JSON).
+  The sandboxed app never writes other apps' config files.
+- iOS/iPadOS have no MCP surface; the in-app assistant is the agent surface
+  there, which is why the assistant and MCP share `AgentToolRunner`.
+
+Tests: `AmgiFeatures/Tests/MCPFeatureTests` (list/call mapping, tier filter,
+runner guards, peer check, protocol round trip over an in-memory transport).
 
 ## Key Patterns
 

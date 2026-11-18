@@ -131,16 +131,9 @@ packages:
   swift-sharing:
     url: https://github.com/pointfreeco/swift-sharing
     from: 2.0.0
-  # ijuka-mcp helper (embedded into the Mac app bundle)
-  swift-sdk:
-    url: https://github.com/modelcontextprotocol/swift-sdk.git
-    from: 0.11.0
-  swift-log:
-    url: https://github.com/apple/swift-log.git
-    from: 1.0.0
-  swift-protobuf:
-    url: https://github.com/apple/swift-protobuf.git
-    from: 1.28.0
+  # The MCP SDK and swift-log are consumed by the AmgiFeatures package
+  # (MCPFeature target); SwiftProtobuf by the root AnkiBridge package. No
+  # app-project target needs them directly any more.
   # Sparkle 2 self-updater. Consumed only by the AmgiApp target with a
   # macOS destination filter (see the dependency below), so iOS builds
   # never link it.
@@ -235,6 +228,15 @@ targets:
         product: AppIntentsFeature
       - package: AmgiFeatures
         product: WidgetFeature
+      # AmgiAppCore for AppLaunchMode (the --mcp-background launch flag) and
+      # MCPFeature for the in-app MCP server, both macOS-only paths. Sparkle
+      # below sets the pattern: destinationFilters keeps these out of iOS
+      # builds, so the MCP SDK is never linked into the App Store binary.
+      - package: AmgiFeatures
+        product: AmgiAppCore
+      - package: AmgiFeatures
+        product: MCPFeature
+        destinationFilters: [macOS]
       - sdk: WidgetKit.framework
         destinationFilters: [iOS, macOS]
       - target: AmgiWidget
@@ -251,11 +253,11 @@ targets:
         product: Sparkle
         destinationFilters: [macOS]
     postBuildScripts:
-      # Embed the MCP helper into Contents/Helpers. Declared input/output
-      # keeps this compatible with ENABLE_USER_SCRIPT_SANDBOXING; the
-      # helper lives in BUILT_PRODUCTS_DIR for normal builds and
-      # UNINSTALLED_PRODUCTS_DIR (or InstallationBuildProductsLocation)
-      # for Archive (SKIP_INSTALL=YES).
+      # Embed the MCP helper into Contents/MacOS, next to the app executable.
+      # Declared input/output keeps this compatible with
+      # ENABLE_USER_SCRIPT_SANDBOXING; the helper lives in BUILT_PRODUCTS_DIR
+      # for normal builds and UNINSTALLED_PRODUCTS_DIR (or
+      # InstallationBuildProductsLocation) for Archive (SKIP_INSTALL=YES).
       - name: Embed MCP Helper
         basedOnDependencyAnalysis: false
         inputFiles:
@@ -264,7 +266,7 @@ targets:
           - $(UNINSTALLED_PRODUCTS_DIR)/../InstallationBuildProductsLocation/usr/local/bin/ijuka-mcp
           - $(INSTALL_DIR)/ijuka-mcp
         outputFiles:
-          - $(BUILT_PRODUCTS_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/ijuka-mcp
+          - $(BUILT_PRODUCTS_DIR)/$(CONTENTS_FOLDER_PATH)/MacOS/ijuka-mcp
         script: |
           set -e
           INPUT=""
@@ -348,39 +350,28 @@ targets:
         COMPILATION_CACHE_ENABLE_CACHING: NO
         OTHER_SWIFT_FLAGS: "$(inherited) -cxx-interoperability-mode=default"
 
-  # MCP helper executable. Compiles Sources/IjukaMCP as a first-class
-  # Xcode target so the app embeds it without external build steps.
+  # ijuka-mcp helper (embedded into the Mac app bundle at Contents/MacOS).
+  # A tiny stdio↔socket forwarder: plain Foundation/Darwin only — no engine,
+  # no tool code, no package dependencies. It is the ONLY unsandboxed binary
+  # in the bundle (no entitlements file), Hardened Runtime via the project
+  # level ENABLE_HARDENED_RUNTIME; the app peer-checks its signature on
+  # every socket connection.
   IjukaMCPHelper:
     type: tool
     platform: macOS
     sources:
       - path: ../Sources/IjukaMCP
         type: group
-    dependencies:
-      - package: AnkiBridge
-        product: AnkiRustLib
-      - package: AnkiBridge
-        product: AnkiKit
-      - package: AnkiBridge
-        product: AnkiBackend
-      - package: AnkiBridge
-        product: AnkiProtoBridge
-      - package: swift-sdk
-        product: MCP
-      - package: swift-log
-        product: Logging
-      - package: swift-protobuf
-        product: SwiftProtobuf
     settings:
       base:
         PRODUCT_NAME: ijuka-mcp
         PRODUCT_BUNDLE_IDENTIFIER: com.bagumamartin.ijuka.helper
-        # Mac App Store ingestion requires every nested executable to opt in
-        # to App Sandbox. A command-line helper must carry exactly these two
-        # sandbox entitlements so it inherits the containing app's sandbox.
-        # External MCP clients must use scripts/install-mcp-helper.sh, which
-        # builds a separate standalone product without sandbox inheritance.
-        CODE_SIGN_ENTITLEMENTS: IjukaMCPHelper.entitlements
+        # No CODE_SIGN_ENTITLEMENTS: deliberately unsandboxed so external MCP
+        # clients can launch it. It never opens the collection. Bare Mach-O
+        # tools get no embedded Info.plist (CREATE_INFOPLIST_SECTION_IN_BINARY
+        # is NO), so the code signature's identifier is the filename
+        # "ijuka-mcp" — the app's socket peer check requires that identifier
+        # plus our team (see MCPPeerCheck.helperIdentifier).
         GENERATE_INFOPLIST_FILE: YES
         SKIP_INSTALL: YES
         SWIFT_VERSION: "6.0"

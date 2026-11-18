@@ -46,6 +46,7 @@ let package = Package(
         .library(name: "AmgiAppShared", targets: ["AmgiAppShared"]),
         .library(name: "AppIntentsFeature", targets: ["AppIntentsFeature"]),
         .library(name: "AssistantFeature", targets: ["AssistantFeature"]),
+        .library(name: "MCPFeature", targets: ["MCPFeature"]),
         .library(name: "AmgiCharts", targets: ["AmgiCharts"]),
         .library(name: "TemplatesFeature", targets: ["TemplatesFeature"]),
         .library(name: "StatsFeature", targets: ["StatsFeature"]),
@@ -72,6 +73,10 @@ let package = Package(
         .package(url: "https://github.com/pointfreeco/swift-navigation", from: "2.0.0"),
         .package(url: "https://github.com/pointfreeco/swift-case-paths", from: "1.0.0"),
         .package(url: "https://github.com/weichsel/ZIPFoundation.git", from: "0.9.19"),
+        // The in-app MCP server (MCPFeature, macOS only): official MCP SDK +
+        // swift-log for its Transport protocol.
+        .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", from: "0.11.0"),
+        .package(url: "https://github.com/apple/swift-log.git", from: "1.0.0"),
     ],
     targets: [
         .target(
@@ -551,6 +556,40 @@ let package = Package(
                 .product(name: "CasePaths", package: "swift-case-paths"),
             ],
             swiftSettings: sharedSwiftSettings + [.interoperabilityMode(.Cxx)]
+        ),
+        // The in-app MCP server (macOS only — every file is `#if os(macOS)`).
+        // Deliberately NOT in the Cxx chain (no ReaderFeature import), so it
+        // keeps compilation caching; it is linked by the Mac app target only
+        // (destinationFilters in AmgiApp/project.yml), never by iOS/watch.
+        // The app target starts it via MCPAgentServerBootstrap.start().
+        .target(
+            name: "MCPFeature",
+            dependencies: [
+                "AmgiAppCore",
+                "AmgiAppShared",
+                "AmgiReviewCore",
+                .product(name: "AnkiKit", package: "amgi"),
+                .product(name: "AnkiServices", package: "amgi"),
+                .product(name: "Dependencies", package: "swift-dependencies"),
+                .product(name: "MCP", package: "swift-sdk"),
+                .product(name: "Logging", package: "swift-log"),
+            ],
+            swiftSettings: sharedSwiftSettings
+        ),
+        .testTarget(
+            name: "MCPFeatureTests",
+            dependencies: [
+                "MCPFeature",
+                "AmgiAppCore",
+                "AmgiAppShared",
+                "AmgiReviewCore",
+                .product(name: "AnkiKit", package: "amgi"),
+                .product(name: "AnkiServices", package: "amgi"),
+                .product(name: "Dependencies", package: "swift-dependencies"),
+                .product(name: "MCP", package: "swift-sdk"),
+            ],
+            resources: [.copy("Resources/tool-manifest-fixture.json")],
+            swiftSettings: sharedSwiftSettings
         ),
         // Everything the watchOS app renders: its content root, deck list,
         // deck detail, review, stats and login screens. Only @main WatchApp

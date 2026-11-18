@@ -166,15 +166,6 @@ public final class AnkiBackend: Sendable {
         return try operation()
     }
 
-    /// Runs non-engine work while excluding every backend RPC. Intended for
-    /// coordinated filesystem snapshots only; calling `invoke` from inside
-    /// `operation` would recursively acquire the same lock and deadlock.
-    public func withExclusiveAccess<T>(_ operation: () throws -> T) rethrows -> T {
-        lock.lock()
-        defer { lock.unlock() }
-        return try operation()
-    }
-
     // MARK: - Collection Config (typed JSON helpers)
 
     /// Fetches a JSON-encoded value from the Anki collection config under
@@ -316,28 +307,6 @@ public final class AnkiBackend: Sendable {
         case 1: throw BackendError(errorBytes: responseData)
         default: throw BackendError(kind: .ioError, message: "FFI error (status \(status))")
         }
-    }
-
-    /// Bytes-in/bytes-out RPC for the in-process MCP bridge. The helper
-    /// already has a framed service/method/payload; this forwards it without
-    /// a typed `Request<R>`.
-    public func performRawCall(service: UInt32, method: UInt32, input: Data) throws -> Data {
-        agentCallCount.withLock { $0 += 1 }
-        defer { agentCallCount.withLock { $0 -= 1 } }
-        return try callRaw(
-            service: service,
-            method: method,
-            input: input,
-            prioritizeInteractive: false
-        )
-    }
-
-    /// Cooperatively interrupts a cancellable operation from outside the
-    /// normal serialized RPC path. Used both by the app's interactive-priority
-    /// path and by a direct MCP helper yielding collection ownership as the
-    /// app launches.
-    public func requestAbort() {
-        requestAgentAbortWithoutLock()
     }
 
     /// Anki's progress state is specifically designed to receive this method

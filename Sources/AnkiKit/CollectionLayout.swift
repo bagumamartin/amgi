@@ -10,8 +10,8 @@ public import Foundation
 ///   2. **App Group container** — the CANONICAL Mac root. The app is
 ///      sandboxed (its own Application Support lives inside a container
 ///      the unsandboxed helper can't reach), while agents spawn the
-///      helper outside any sandbox. The group container is writable by
-///      both, so engine data, `mcp.json`, and the IPC socket all live
+///      helper outside any sandbox. The group container is reachable by
+///      both, so engine data, `mcp.json`, and the MCP socket all live
 ///      under one roof.
 ///   3. Legacy roots (sandbox container / home Application Support) —
 ///      kept as read sources for one-time migration into the group

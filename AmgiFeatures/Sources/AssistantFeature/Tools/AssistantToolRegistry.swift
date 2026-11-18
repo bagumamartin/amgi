@@ -1,10 +1,7 @@
 import AmgiAppCore
 import AmgiAppShared
 import AmgiReviewCore
-import AnkiBackend
 import AnkiKit
-import AnkiServices
-import Dependencies
 import Foundation
 import FoundationModels
 
@@ -12,17 +9,15 @@ import FoundationModels
 /// service, filtered by the assistant's tier) plus the device-only Swift
 /// tools, merged into one spec list that both the cloud and the on-device
 /// adapters are generated from. Tool calls to manifest tools go through the
-/// core — reads run at once; writes plan, wait for the user's review of the
-/// core's proposal, then commit with the plan token (a conflict is reported,
-/// never silently retried); destructive tools additionally require an
-/// explicit confirmation.
+/// shared runner in AmgiAppShared — reads run at once; writes plan, wait for
+/// the user's review of the core's proposal, then commit with the plan token
+/// (a conflict is reported, never silently retried); destructive tools
+/// additionally require an explicit confirmation.
 @MainActor
 final class AssistantToolRegistry {
     private let toolbox: AssistantToolbox
+    private let runner = AgentToolRunner()
     let tier: AgentToolTier
-
-    @Dependency(\.agentToolsService) private var agentTools
-    @Dependency(\.collectionStore) private var store
 
     /// The fetched manifest (set by `refreshManifest`; tests may inject a
     /// fixture directly).
@@ -37,7 +32,10 @@ final class AssistantToolRegistry {
     /// user's decision. Wired to the engine's review sheet.
     var reviewProposal: (ToolProposal) async -> Bool = { _ in false }
     /// Serializes commits with review sessions; tests use an isolated one.
-    var reviewCoordinator: ReviewSessionCoordinator = .shared
+    var reviewCoordinator: ReviewSessionCoordinator {
+        get { runner.reviewCoordinator }
+        set { runner.reviewCoordinator = newValue }
+    }
 
     init(toolbox: AssistantToolbox, tier: AgentToolTier) {
         self.toolbox = toolbox
@@ -47,9 +45,8 @@ final class AssistantToolRegistry {
     /// Fetches the manifest once per registry. Failures leave the device
     /// tools working; the error is surfaced through `manifestError`.
     func refreshManifest() async {
-        let tools = agentTools
         do {
-            manifest = try await backendOffload { try tools.listManifest() }
+            manifest = try await runner.listManifest()
             manifestError = nil
         } catch {
             manifestError = error
@@ -147,85 +144,41 @@ final class AssistantToolRegistry {
 
     private func runManifestTool(_ entry: AgentToolManifestEntry, args: ToolJSON) async -> AssistantToolOutcome {
         let icon = Self.icon(for: entry.effect)
-        switch entry.effect {
-        case .read:
-            do {
-                let response = try await callCore(.init(tool: entry.name, args: args, tier: tier))
-                return Self.outcome(response, icon: icon)
-            } catch {
-                return Self.failure(error, tool: entry.name, icon: icon)
+        do {
+            let result = try await runner.run(entry: entry, args: args, tier: tier) { [weak self] plan, entry in
+                self?.report(AssistantStep(
+                    icon: icon,
+                    text: entry.effect == .destructive
+                        ? L10n.text("Waiting for you to confirm \(entry.name)")
+                        : L10n.text("Waiting for you to review \(entry.name)"),
+                    state: .running
+                ))
+                let proposal = ToolProposal(
+                    tool: entry.name, effect: entry.effect,
+                    preview: plan.text, structured: plan.structured, args: args, planToken: plan.planToken ?? ""
+                )
+                return await self?.reviewProposal(proposal) ?? false
             }
-        case .write, .destructive:
-            // Plan: the core computes the proposal without mutating.
-            let plan: AgentToolCallResponse
-            do {
-                plan = try await callCore(.init(tool: entry.name, args: args, tier: tier, commit: false))
-            } catch {
-                return Self.failure(error, tool: entry.name, icon: icon)
-            }
-            guard plan.status == .proposed, let token = plan.planToken else {
-                // Reads disguised as writes or an engine quirk: treat as done.
-                return Self.outcome(plan, icon: icon)
-            }
-            let proposal = ToolProposal(
-                tool: entry.name, effect: entry.effect,
-                preview: plan.text, structured: plan.structured, args: args, planToken: token
-            )
-            report(AssistantStep(
-                icon: icon,
-                text: entry.effect == .destructive
-                    ? L10n.text("Waiting for you to confirm \(entry.name)")
-                    : L10n.text("Waiting for you to review \(entry.name)"),
-                state: .running
-            ))
-            guard await reviewProposal(proposal) else {
+            if result.declined {
                 return .init(
                     kind: .declined, tool: entry.name,
                     text: L10n.text("You declined this change. Nothing was saved."), icon: icon
                 )
             }
-            // Commit with the plan token; destructive calls also carry
-            // confirm: true (the core requires it) and take a snapshot first.
-            var commitArgs = args
-            if entry.effect == .destructive, var object = args.object {
-                object["confirm"] = .bool(true)
-                commitArgs = .object(object)
+            var outcome = Self.outcome(result.response, icon: icon)
+            if entry.effect == .destructive, let checkpoint = result.response.checkpoint {
+                outcome.text += " (\(checkpoint))"
             }
-            // Same guards as the assistant's own saves: never write under an
-            // open review, and hold the mutation lease while committing.
-            guard !reviewCoordinator.hasActiveSession else {
-                return Self.failure(
-                    AgentToolError.invalidInput(field: "", reason: L10n.text("Finish or close the review first, then try again")),
-                    tool: entry.name, icon: icon
-                )
-            }
-            guard reviewCoordinator.beginMutation() else {
-                return Self.failure(AgentToolError.unavailable, tool: entry.name, icon: icon)
-            }
-            defer { reviewCoordinator.endMutation() }
-            do {
-                let committed = try await callCore(.init(
-                    tool: entry.name, args: commitArgs, tier: tier,
-                    commit: true, planToken: token
-                ))
-                // The core reports no OpChanges, so refresh every screen.
-                store.apply(.all)
-                var outcome = Self.outcome(committed, icon: icon)
-                if entry.effect == .destructive, let checkpoint = committed.checkpoint {
-                    outcome.text += " (\(checkpoint))"
-                }
-                return outcome
-            } catch {
-                return Self.failure(error, tool: entry.name, icon: icon)
-            }
+            return outcome
+        } catch {
+            return Self.failure(error, tool: entry.name, icon: icon)
         }
     }
 
     // MARK: Core transport
 
     func callCore(_ request: AgentToolCallRequest) async throws -> AgentToolCallResponse {
-        let tools = agentTools
-        return try await backendOffload { try tools.call(request) }
+        try await runner.callCore(request)
     }
 
     // MARK: Outcome mapping

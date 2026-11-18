@@ -1,14 +1,13 @@
 public import Foundation
 
 /// Live review-session state published by Amgi.app's `ReviewSession` and
-/// served to the `ijuka-mcp` helper over the IPC bridge
-/// (`MCPBridge.sessionStateMethod`). Lets an AI agent see WHICH card is
-/// on the user's screen, the deck scope, and what was answered today —
-/// context the engine alone cannot know.
+/// served to agents by the in-app MCP server (the `get_review_context`
+/// device tool reads it from `ReviewSessionContext`). Lets an AI agent see
+/// WHICH card is on the user's screen, the deck scope, and what was answered
+/// today — context the engine alone cannot know.
 ///
 /// Lifecycle: exists only while the app is open AND a review session is
-/// (or was recently) active. The helper asks over `mcp.sock`; a dead
-/// socket means the app is closed, a `nil` snapshot means no session.
+/// (or was recently) active; a `nil` snapshot means no session.
 /// Never persisted to disk — it is live UI state by definition.
 public struct ReviewSessionSnapshot: Codable, Sendable, Equatable {
     public static let schemaVersion = 1

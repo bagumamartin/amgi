@@ -8,24 +8,13 @@
 
 /* Begin PBXBuildFile section */
 		02B9242FBED375E80D047D9F /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 20B1543BD569468BABE06195 /* AppIcon.icon */; };
-		040099E9D27E1630298A87A3 /* AnkiKit in Frameworks */ = {isa = PBXBuildFile; productRef = 11C6E86420569ED4FCA304A3 /* AnkiKit */; };
 		05B3C09F3B96E96D972F0424 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = CAE0DE68DC7E04F773A57E14 /* SwiftUI.framework */; };
-		06EBCC1C9A0AE2892697F36D /* ReviewContextTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FD2F4C9803F239FBB711F38 /* ReviewContextTools.swift */; };
-		0E48A03AB5E9B8BEBF3090B8 /* AnkiBackend in Frameworks */ = {isa = PBXBuildFile; productRef = 728F7B5CE0F935FF47338DD3 /* AnkiBackend */; };
-		0F8C8EF96FA57F48E71D8AEA /* AppRunningCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53491D7CE1CAE7A63D1DA6EA /* AppRunningCheck.swift */; };
-		191F177EFDEAF670CDF992E9 /* MCP in Frameworks */ = {isa = PBXBuildFile; productRef = 2EC55979EF8D98A4A451EA7F /* MCP */; };
 		1BA1F93AC6C6FF8C357063BA /* SwiftNavigation in Frameworks */ = {isa = PBXBuildFile; productRef = 5E4DD888EA7B00AFD7922CBF /* SwiftNavigation */; };
 		1CCF36BA63528C1E2FA3F9FD /* AnkiClients in Frameworks */ = {isa = PBXBuildFile; productRef = 1D9F9CD702DB5DC5DC8AAB30 /* AnkiClients */; };
-		1F595923A449E405CB3706FE /* Logging in Frameworks */ = {isa = PBXBuildFile; productRef = 266EDB28F3269C3FAAD43479 /* Logging */; };
 		1F8DFC33908BB72123EC287A /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 614A0C4CF99306462A48331C /* Localizable.xcstrings */; };
 		265A62736A50BC89AEA8902C /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 614A0C4CF99306462A48331C /* Localizable.xcstrings */; };
-		284D9147C2A3A745987080EB /* ToolCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C9D50B193DAB0B3BCF9F942 /* ToolCatalog.swift */; };
 		2F6CCEA4FF8B775FCA9299DA /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2B60A11C277A30E8180CB0F1 /* WidgetKit.framework */; platformFilters = (ios, macos, ); };
 		300C45BEA20065427F563AAD /* AmgiAppCore in Frameworks */ = {isa = PBXBuildFile; productRef = 22DC7EB8B98A3ED9E71AC3D1 /* AmgiAppCore */; };
-		339EC538CEC308C49867748B /* SearchTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98C4A1BE226DE11015C01ECE /* SearchTools.swift */; };
-		384EBF6BD0E58D0D62D4F7B2 /* InitializeCompatibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 065BDB726D33765FC31CD890 /* InitializeCompatibility.swift */; };
-		3CB95234D82698C991CAF239 /* IPCProxy.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB2A988052DE9E9211CBE4C3 /* IPCProxy.swift */; };
-		42CCA60F7928A2819C6B396D /* IjukaMCPMain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 196DD326CA05E30DCDB7B13A /* IjukaMCPMain.swift */; };
 		4806E64030A4EBAA1A2DF239 /* AnkiKit in Frameworks */ = {isa = PBXBuildFile; productRef = AB49118FC7A518B48ED09051 /* AnkiKit */; };
 		5197DE6744C39404AA7BCC59 /* AmgiCharts in Frameworks */ = {isa = PBXBuildFile; productRef = 16A0D6E4347ACFB21E40E615 /* AmgiCharts */; };
 		5206D53A52E116E129C0E956 /* AnkiSync in Frameworks */ = {isa = PBXBuildFile; productRef = 1D52A2C890DE8794E39904C4 /* AnkiSync */; };
@@ -38,39 +27,28 @@
 		6932C86281AB9089FDCF9C6B /* AppIntentsFeature in Frameworks */ = {isa = PBXBuildFile; productRef = 23338B2913A5299DB9307553 /* AppIntentsFeature */; };
 		6CF26B3108E38F231B7113AC /* WatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86204AF7D14861EEF82FF7E2 /* WatchApp.swift */; };
 		71A1B053966773D1157AA618 /* WidgetFeature in Frameworks */ = {isa = PBXBuildFile; productRef = 15D6B29D8F8E89420C74F4C5 /* WidgetFeature */; };
-		78B30CF18C3971D6284FAAA0 /* AnkiRustLib in Frameworks */ = {isa = PBXBuildFile; productRef = 8CB3CF640B0825B2CE45BD23 /* AnkiRustLib */; };
-		7C46534E4D979D315641F713 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; platformFilters = (macos, ); productRef = 75AEC284582C932DDB8B4C13 /* Sparkle */; };
-		7C5435C3604F35F0FE80E319 /* ConfigMediaTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4176C8ACB2773678D5905C /* ConfigMediaTools.swift */; };
+		7C46534E4D979D315641F713 /* AmgiAppCore in Frameworks */ = {isa = PBXBuildFile; productRef = 116C9E134761B3BF0647B3AF /* AmgiAppCore */; };
 		8037088122D7F4739E1D412A /* RootFeature in Frameworks */ = {isa = PBXBuildFile; productRef = 7FCF06FE5B51661CB6F41B7F /* RootFeature */; };
 		85730DEFCB36C5C27D16DFBB /* WatchFeature in Frameworks */ = {isa = PBXBuildFile; productRef = 704E7B1DEE3EB580AE3FDB2E /* WatchFeature */; };
 		88CEBB679A25C18EFA30E22A /* AmgiCardWeb in Frameworks */ = {isa = PBXBuildFile; productRef = 81149E565C8204F6F4E79A3F /* AmgiCardWeb */; };
-		8A8171D4241893A29E5A4FD9 /* Resolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69732ABBA700D0E8F1D4C877 /* Resolver.swift */; };
 		8AD06D30608491B042880E1E /* AmgiWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A837EB0A30B6E90B20D5C1CD /* AmgiWidget.appex */; platformFilters = (ios, macos, ); settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		8AE5F2F0A719B566CC316F35 /* Review in Resources */ = {isa = PBXBuildFile; fileRef = 1B84A2ADB8D6A599253D2E78 /* Review */; };
 		8F888B18043AFB901AA52598 /* AnkiBackend in Frameworks */ = {isa = PBXBuildFile; productRef = 35974FDD258EB94D5852A939 /* AnkiBackend */; };
 		9063E7D11DDAA9D8A7A0CF5D /* Fonts in Resources */ = {isa = PBXBuildFile; fileRef = 32D10E5F584CDD7816F8408A /* Fonts */; };
-		91249FA41B190D64009456F4 /* ToolDispatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72699F2AEA76B14830B32F04 /* ToolDispatcher.swift */; };
 		914745C4D1A6A52334194F09 /* EPUBReader in Resources */ = {isa = PBXBuildFile; fileRef = 795E67571E8B9C7014F5A3E7 /* EPUBReader */; };
-		932DEB0B222880168F999F84 /* MCPGuidance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 669B560BB02A588DCA87B768 /* MCPGuidance.swift */; };
-		9498D9D8BB87D4801DB3931A /* SwiftProtobuf in Frameworks */ = {isa = PBXBuildFile; productRef = AA2BBB459FEB42C4E6851F3B /* SwiftProtobuf */; };
+		94AB6A9BE4BC63D84EC48E6B /* Sparkle in Frameworks */ = {isa = PBXBuildFile; platformFilters = (macos, ); productRef = 75AEC284582C932DDB8B4C13 /* Sparkle */; };
 		9E79CAC91DE4DC297BDB10DE /* mathjax in Resources */ = {isa = PBXBuildFile; fileRef = 308AC2057FB8232A7A730D15 /* mathjax */; };
 		A93978D7EA5D702A9FEC5B1B /* AmgiTheme in Frameworks */ = {isa = PBXBuildFile; productRef = A8F51D85BA3DE2215333A244 /* AmgiTheme */; };
-		A9822492EFB283A36B4023D6 /* EngineHolder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B7E366EDFEDB47A52008B90 /* EngineHolder.swift */; };
 		B7DC18E3EDF82685C810048E /* WatchAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 34B25F9D324E0B703F834DC4 /* WatchAssets.xcassets */; };
+		B90FF4B9B3F392685D0DC4C0 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5DA5D5CDDD5067803BEF714 /* main.swift */; };
 		BB3E89CDD647E53D949E751D /* AmgiAppApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8194F942C511DFA83C0CB371 /* AmgiAppApp.swift */; };
+		C417D0DB3832D3592A5A3BA1 /* MCPFeature in Frameworks */ = {isa = PBXBuildFile; platformFilters = (macos, ); productRef = 1AF7061E13C439124DD919BA /* MCPFeature */; };
 		C7E42C769A4C5821E0D2A65E /* AnkiServices in Frameworks */ = {isa = PBXBuildFile; productRef = 38DEF6B96461889F8EAAAE48 /* AnkiServices */; };
-		C953BF9278EBCA923552B5B2 /* EngineCaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E616F2C1C40311BFF40247B /* EngineCaller.swift */; };
 		CD7A425CC4ECBA61920F09E6 /* AmgiUI in Frameworks */ = {isa = PBXBuildFile; productRef = 87D0CB2695723E94A8F6EEE4 /* AmgiUI */; };
 		DA6D21D9C9F93A4CBA2BB136 /* DigUpReference in Resources */ = {isa = PBXBuildFile; fileRef = 612F5122861B6DA7279BB9F1 /* DigUpReference */; };
-		DF3FFA1F8462CC2CFDFFCFBE /* DeckTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC265AB47DCCBBC1EB438183 /* DeckTools.swift */; };
 		DFF410C55246F1FE725E53C4 /* AmgiEmbeddings in Frameworks */ = {isa = PBXBuildFile; productRef = 589978F2DCE10F46F71ED290 /* AmgiEmbeddings */; };
-		E0F82330DBABF8BB7D7E1913 /* ChangeNotifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 050871108FCAF3E20418130D /* ChangeNotifier.swift */; };
 		E2760DCBD1FD70A3B91D2A52 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 614A0C4CF99306462A48331C /* Localizable.xcstrings */; };
 		E45540503268E00A3CAC9B04 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2B60A11C277A30E8180CB0F1 /* WidgetKit.framework */; };
-		E837F827FE3322843F74EA5B /* NoteTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD26BCBEDE891D0BEB7EA8A5 /* NoteTools.swift */; };
-		EB88A0BE4D76D2A0F0B63FDE /* AnkiProtoBridge in Frameworks */ = {isa = PBXBuildFile; productRef = E780C2AFBBD011F875CCFBEF /* AnkiProtoBridge */; };
-		EC59F23FEFF37EC91CC81D36 /* RenderStatsTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70812766FBE1BD682DD2D3A3 /* RenderStatsTools.swift */; };
-		EDE16B38F74CDADAED69135C /* ToolSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A9A4E63D51973E133E2DE69 /* ToolSupport.swift */; };
 		FF2B75873EF1890853C3B8F0 /* MacSparkleUpdater.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AC2324A4E61AD3CD554A51D /* MacSparkleUpdater.swift */; };
 /* End PBXBuildFile section */
 
@@ -134,10 +112,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		050871108FCAF3E20418130D /* ChangeNotifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChangeNotifier.swift; sourceTree = "<group>"; };
-		065BDB726D33765FC31CD890 /* InitializeCompatibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InitializeCompatibility.swift; sourceTree = "<group>"; };
 		06F4556D1D24AD60E31C6EAE /* AmgiEmbeddings */ = {isa = PBXFileReference; lastKnownFileType = folder; name = AmgiEmbeddings; path = ../AmgiEmbeddings; sourceTree = SOURCE_ROOT; };
-		196DD326CA05E30DCDB7B13A /* IjukaMCPMain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IjukaMCPMain.swift; sourceTree = "<group>"; };
 		1B84A2ADB8D6A599253D2E78 /* Review */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Review; path = Resources/Review; sourceTree = SOURCE_ROOT; };
 		20B1543BD569468BABE06195 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		2B60A11C277A30E8180CB0F1 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
@@ -148,44 +123,30 @@
 		34B25F9D324E0B703F834DC4 /* WatchAssets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = WatchAssets.xcassets; sourceTree = "<group>"; };
 		39C2C9422C9A994272F8C208 /* AmgiIcons */ = {isa = PBXFileReference; lastKnownFileType = folder; name = AmgiIcons; path = ../AmgiIcons; sourceTree = SOURCE_ROOT; };
 		3A1F8271A3137281CB026F7A /* AmgiModelGateTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = AmgiModelGateTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		3A9A4E63D51973E133E2DE69 /* ToolSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolSupport.swift; sourceTree = "<group>"; };
 		4885F9B8D778EF6F864BC74F /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		4AC2324A4E61AD3CD554A51D /* MacSparkleUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacSparkleUpdater.swift; sourceTree = "<group>"; };
-		53491D7CE1CAE7A63D1DA6EA /* AppRunningCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRunningCheck.swift; sourceTree = "<group>"; };
-		5C4176C8ACB2773678D5905C /* ConfigMediaTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigMediaTools.swift; sourceTree = "<group>"; };
 		612F5122861B6DA7279BB9F1 /* DigUpReference */ = {isa = PBXFileReference; lastKnownFileType = folder; name = DigUpReference; path = ../AmgiEmbeddings/Tests/AmgiEmbeddingsTests/Fixtures/DigUpReference; sourceTree = SOURCE_ROOT; };
 		614A0C4CF99306462A48331C /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
-		669B560BB02A588DCA87B768 /* MCPGuidance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPGuidance.swift; sourceTree = "<group>"; };
-		69732ABBA700D0E8F1D4C877 /* Resolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Resolver.swift; sourceTree = "<group>"; };
 		6B2B70FA713F0B3F365C28CE /* AmgiModelGates.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = AmgiModelGates.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		6E616F2C1C40311BFF40247B /* EngineCaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineCaller.swift; sourceTree = "<group>"; };
 		6FC065BB94EC4D03C744D66D /* AmgiUI */ = {isa = PBXFileReference; lastKnownFileType = folder; name = AmgiUI; path = ../AmgiUI; sourceTree = SOURCE_ROOT; };
-		70812766FBE1BD682DD2D3A3 /* RenderStatsTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenderStatsTools.swift; sourceTree = "<group>"; };
-		72699F2AEA76B14830B32F04 /* ToolDispatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolDispatcher.swift; sourceTree = "<group>"; };
 		77BCA3AE1801B3DBEB74AB42 /* vi */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = vi; path = vi.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		795E67571E8B9C7014F5A3E7 /* EPUBReader */ = {isa = PBXFileReference; lastKnownFileType = folder; name = EPUBReader; path = Resources/EPUBReader; sourceTree = SOURCE_ROOT; };
 		8194F942C511DFA83C0CB371 /* AmgiAppApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmgiAppApp.swift; sourceTree = "<group>"; };
 		859D338E5A66EDAC407F66A9 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		86204AF7D14861EEF82FF7E2 /* WatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchApp.swift; sourceTree = "<group>"; };
-		8B7E366EDFEDB47A52008B90 /* EngineHolder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineHolder.swift; sourceTree = "<group>"; };
-		8C9D50B193DAB0B3BCF9F942 /* ToolCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolCatalog.swift; sourceTree = "<group>"; };
-		8FD2F4C9803F239FBB711F38 /* ReviewContextTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewContextTools.swift; sourceTree = "<group>"; };
 		9508481C0DD815976FA19522 /* AmgiReader */ = {isa = PBXFileReference; lastKnownFileType = folder; name = AmgiReader; path = ../AmgiReader; sourceTree = SOURCE_ROOT; };
-		98C4A1BE226DE11015C01ECE /* SearchTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchTools.swift; sourceTree = "<group>"; };
 		A1260ECF4FE2678C38F6F6FA /* IjukaMCPHelper */ = {isa = PBXFileReference; includeInIndex = 0; path = IjukaMCPHelper; sourceTree = BUILT_PRODUCTS_DIR; };
 		A12D2167226A912462BF60EA /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A837EB0A30B6E90B20D5C1CD /* AmgiWidget.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = AmgiWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B5DA5D5CDDD5067803BEF714 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		BE8DDAC853DEF5B6112EB833 /* AmgiFeatures */ = {isa = PBXFileReference; lastKnownFileType = folder; name = AmgiFeatures; path = ../AmgiFeatures; sourceTree = SOURCE_ROOT; };
 		C4E1BF55165FBA317A5B42C7 /* AmgiAppIntentsUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = AmgiAppIntentsUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		C57E0A30A0C5B7FE232BF0C3 /* amgi */ = {isa = PBXFileReference; lastKnownFileType = folder; name = amgi; path = ..; sourceTree = SOURCE_ROOT; };
 		CAE0DE68DC7E04F773A57E14 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
-		CD26BCBEDE891D0BEB7EA8A5 /* NoteTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoteTools.swift; sourceTree = "<group>"; };
 		DF32098FA1CB8EEA33D2EEA2 /* es */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = es; path = es.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		E52A1F699FA8746826E4EAB0 /* AmgiWatchApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AmgiWatchApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E5D39FB1485D22E90682A2FB /* hu */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = hu; path = hu.lproj/InfoPlist.strings; sourceTree = "<group>"; };
-		EC265AB47DCCBBC1EB438183 /* DeckTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeckTools.swift; sourceTree = "<group>"; };
 		F74FCB519CBDA0E0701AE074 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
-		FB2A988052DE9E9211CBE4C3 /* IPCProxy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IPCProxy.swift; sourceTree = "<group>"; };
 		FEF6D1A33091968455963805 /* AmgiAppTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = AmgiAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -283,22 +244,10 @@
 				8037088122D7F4739E1D412A /* RootFeature in Frameworks */,
 				6932C86281AB9089FDCF9C6B /* AppIntentsFeature in Frameworks */,
 				71A1B053966773D1157AA618 /* WidgetFeature in Frameworks */,
+				7C46534E4D979D315641F713 /* AmgiAppCore in Frameworks */,
+				C417D0DB3832D3592A5A3BA1 /* MCPFeature in Frameworks */,
 				2F6CCEA4FF8B775FCA9299DA /* WidgetKit.framework in Frameworks */,
-				7C46534E4D979D315641F713 /* Sparkle in Frameworks */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		640ADB126EC955FEF840DC22 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				78B30CF18C3971D6284FAAA0 /* AnkiRustLib in Frameworks */,
-				040099E9D27E1630298A87A3 /* AnkiKit in Frameworks */,
-				0E48A03AB5E9B8BEBF3090B8 /* AnkiBackend in Frameworks */,
-				EB88A0BE4D76D2A0F0B63FDE /* AnkiProtoBridge in Frameworks */,
-				191F177EFDEAF670CDF992E9 /* MCP in Frameworks */,
-				1F595923A449E405CB3706FE /* Logging in Frameworks */,
-				9498D9D8BB87D4801DB3931A /* SwiftProtobuf in Frameworks */,
+				94AB6A9BE4BC63D84EC48E6B /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -361,20 +310,7 @@
 		4A125CFDC56D7032ED3A5E92 /* IjukaMCP */ = {
 			isa = PBXGroup;
 			children = (
-				53491D7CE1CAE7A63D1DA6EA /* AppRunningCheck.swift */,
-				050871108FCAF3E20418130D /* ChangeNotifier.swift */,
-				6E616F2C1C40311BFF40247B /* EngineCaller.swift */,
-				8B7E366EDFEDB47A52008B90 /* EngineHolder.swift */,
-				196DD326CA05E30DCDB7B13A /* IjukaMCPMain.swift */,
-				065BDB726D33765FC31CD890 /* InitializeCompatibility.swift */,
-				FB2A988052DE9E9211CBE4C3 /* IPCProxy.swift */,
-				669B560BB02A588DCA87B768 /* MCPGuidance.swift */,
-				69732ABBA700D0E8F1D4C877 /* Resolver.swift */,
-				8FD2F4C9803F239FBB711F38 /* ReviewContextTools.swift */,
-				8C9D50B193DAB0B3BCF9F942 /* ToolCatalog.swift */,
-				72699F2AEA76B14830B32F04 /* ToolDispatcher.swift */,
-				3A9A4E63D51973E133E2DE69 /* ToolSupport.swift */,
-				E0B60B333BF889A85B29F5D0 /* Tools */,
+				B5DA5D5CDDD5067803BEF714 /* main.swift */,
 			);
 			path = IjukaMCP;
 			sourceTree = "<group>";
@@ -481,18 +417,6 @@
 				64E6D563FFDB4E96FE6AA355 /* AmgiEmbeddingsTests */,
 			);
 			path = Tests;
-			sourceTree = "<group>";
-		};
-		E0B60B333BF889A85B29F5D0 /* Tools */ = {
-			isa = PBXGroup;
-			children = (
-				5C4176C8ACB2773678D5905C /* ConfigMediaTools.swift */,
-				EC265AB47DCCBBC1EB438183 /* DeckTools.swift */,
-				CD26BCBEDE891D0BEB7EA8A5 /* NoteTools.swift */,
-				70812766FBE1BD682DD2D3A3 /* RenderStatsTools.swift */,
-				98C4A1BE226DE11015C01ECE /* SearchTools.swift */,
-			);
-			path = Tools;
 			sourceTree = "<group>";
 		};
 		E3075266143EF7185AD172F2 /* Fixtures */ = {
@@ -631,7 +555,6 @@
 			buildConfigurationList = BEF5C5BECF4EB54917BDAFC4 /* Build configuration list for PBXNativeTarget "IjukaMCPHelper" */;
 			buildPhases = (
 				26A95F0A5F5DD38708AFEFED /* Sources */,
-				640ADB126EC955FEF840DC22 /* Frameworks */,
 			);
 			buildRules = (
 			);
@@ -639,13 +562,6 @@
 			);
 			name = IjukaMCPHelper;
 			packageProductDependencies = (
-				8CB3CF640B0825B2CE45BD23 /* AnkiRustLib */,
-				11C6E86420569ED4FCA304A3 /* AnkiKit */,
-				728F7B5CE0F935FF47338DD3 /* AnkiBackend */,
-				E780C2AFBBD011F875CCFBEF /* AnkiProtoBridge */,
-				2EC55979EF8D98A4A451EA7F /* MCP */,
-				266EDB28F3269C3FAAD43479 /* Logging */,
-				AA2BBB459FEB42C4E6851F3B /* SwiftProtobuf */,
 			);
 			productName = IjukaMCPHelper;
 			productReference = A1260ECF4FE2678C38F6F6FA /* IjukaMCPHelper */;
@@ -672,6 +588,8 @@
 				7FCF06FE5B51661CB6F41B7F /* RootFeature */,
 				23338B2913A5299DB9307553 /* AppIntentsFeature */,
 				15D6B29D8F8E89420C74F4C5 /* WidgetFeature */,
+				116C9E134761B3BF0647B3AF /* AmgiAppCore */,
+				1AF7061E13C439124DD919BA /* MCPFeature */,
 				75AEC284582C932DDB8B4C13 /* Sparkle */,
 			);
 			productName = AmgiApp;
@@ -842,10 +760,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				27136FDE10AB9F2C6ED48860 /* XCRemoteSwiftPackageReference "Sparkle" */,
-				DF02C2B1207913F4AB4EA02C /* XCRemoteSwiftPackageReference "swift-log" */,
 				0654502C09BEED604C13D953 /* XCRemoteSwiftPackageReference "swift-navigation" */,
-				F8CFB621768CF5A192078609 /* XCRemoteSwiftPackageReference "swift-protobuf" */,
-				920EEAFB5C04B2B5808B8952 /* XCRemoteSwiftPackageReference "swift-sdk" */,
 				7B720D20F213A6E6D8D5745C /* XCRemoteSwiftPackageReference "swift-sharing" */,
 				8E2CC282779119DE9EC36494 /* XCLocalSwiftPackageReference "../AmgiEmbeddings" */,
 				A6B96AD4B0F992B1279DBDDE /* XCLocalSwiftPackageReference "../AmgiFeatures" */,
@@ -963,7 +878,7 @@
 			outputFileListPaths = (
 			);
 			outputPaths = (
-				"$(BUILT_PRODUCTS_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/ijuka-mcp",
+				"$(BUILT_PRODUCTS_DIR)/$(CONTENTS_FOLDER_PATH)/MacOS/ijuka-mcp",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
@@ -983,24 +898,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				0F8C8EF96FA57F48E71D8AEA /* AppRunningCheck.swift in Sources */,
-				E0F82330DBABF8BB7D7E1913 /* ChangeNotifier.swift in Sources */,
-				7C5435C3604F35F0FE80E319 /* ConfigMediaTools.swift in Sources */,
-				DF3FFA1F8462CC2CFDFFCFBE /* DeckTools.swift in Sources */,
-				C953BF9278EBCA923552B5B2 /* EngineCaller.swift in Sources */,
-				A9822492EFB283A36B4023D6 /* EngineHolder.swift in Sources */,
-				3CB95234D82698C991CAF239 /* IPCProxy.swift in Sources */,
-				42CCA60F7928A2819C6B396D /* IjukaMCPMain.swift in Sources */,
-				384EBF6BD0E58D0D62D4F7B2 /* InitializeCompatibility.swift in Sources */,
-				932DEB0B222880168F999F84 /* MCPGuidance.swift in Sources */,
-				E837F827FE3322843F74EA5B /* NoteTools.swift in Sources */,
-				EC59F23FEFF37EC91CC81D36 /* RenderStatsTools.swift in Sources */,
-				8A8171D4241893A29E5A4FD9 /* Resolver.swift in Sources */,
-				06EBCC1C9A0AE2892697F36D /* ReviewContextTools.swift in Sources */,
-				339EC538CEC308C49867748B /* SearchTools.swift in Sources */,
-				284D9147C2A3A745987080EB /* ToolCatalog.swift in Sources */,
-				91249FA41B190D64009456F4 /* ToolDispatcher.swift in Sources */,
-				EDE16B38F74CDADAED69135C /* ToolSupport.swift in Sources */,
+				B90FF4B9B3F392685D0DC4C0 /* main.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1196,7 +1094,6 @@
 		16609FE1154899C62B8B1311 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CODE_SIGN_ENTITLEMENTS = IjukaMCPHelper.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1248,7 +1145,6 @@
 		44520C8A6038E5FC8376C1BA /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				CODE_SIGN_ENTITLEMENTS = IjukaMCPHelper.entitlements;
 				COMBINE_HIDPI_IMAGES = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1834,36 +1730,12 @@
 				minimumVersion = 2.0.0;
 			};
 		};
-		920EEAFB5C04B2B5808B8952 /* XCRemoteSwiftPackageReference "swift-sdk" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/modelcontextprotocol/swift-sdk.git";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 0.11.0;
-			};
-		};
-		DF02C2B1207913F4AB4EA02C /* XCRemoteSwiftPackageReference "swift-log" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/apple/swift-log.git";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 1.0.0;
-			};
-		};
-		F8CFB621768CF5A192078609 /* XCRemoteSwiftPackageReference "swift-protobuf" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/apple/swift-protobuf.git";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 1.28.0;
-			};
-		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		11C6E86420569ED4FCA304A3 /* AnkiKit */ = {
+		116C9E134761B3BF0647B3AF /* AmgiAppCore */ = {
 			isa = XCSwiftPackageProductDependency;
-			productName = AnkiKit;
+			productName = AmgiAppCore;
 		};
 		15D6B29D8F8E89420C74F4C5 /* WidgetFeature */ = {
 			isa = XCSwiftPackageProductDependency;
@@ -1872,6 +1744,10 @@
 		16A0D6E4347ACFB21E40E615 /* AmgiCharts */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = AmgiCharts;
+		};
+		1AF7061E13C439124DD919BA /* MCPFeature */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = MCPFeature;
 		};
 		1D52A2C890DE8794E39904C4 /* AnkiSync */ = {
 			isa = XCSwiftPackageProductDependency;
@@ -1888,16 +1764,6 @@
 		23338B2913A5299DB9307553 /* AppIntentsFeature */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = AppIntentsFeature;
-		};
-		266EDB28F3269C3FAAD43479 /* Logging */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = DF02C2B1207913F4AB4EA02C /* XCRemoteSwiftPackageReference "swift-log" */;
-			productName = Logging;
-		};
-		2EC55979EF8D98A4A451EA7F /* MCP */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 920EEAFB5C04B2B5808B8952 /* XCRemoteSwiftPackageReference "swift-sdk" */;
-			productName = MCP;
 		};
 		35974FDD258EB94D5852A939 /* AnkiBackend */ = {
 			isa = XCSwiftPackageProductDependency;
@@ -1920,10 +1786,6 @@
 			isa = XCSwiftPackageProductDependency;
 			productName = WatchFeature;
 		};
-		728F7B5CE0F935FF47338DD3 /* AnkiBackend */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = AnkiBackend;
-		};
 		75AEC284582C932DDB8B4C13 /* Sparkle */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 27136FDE10AB9F2C6ED48860 /* XCRemoteSwiftPackageReference "Sparkle" */;
@@ -1945,18 +1807,9 @@
 			isa = XCSwiftPackageProductDependency;
 			productName = AmgiReviewCore;
 		};
-		8CB3CF640B0825B2CE45BD23 /* AnkiRustLib */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = AnkiRustLib;
-		};
 		A8F51D85BA3DE2215333A244 /* AmgiTheme */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = AmgiTheme;
-		};
-		AA2BBB459FEB42C4E6851F3B /* SwiftProtobuf */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = F8CFB621768CF5A192078609 /* XCRemoteSwiftPackageReference "swift-protobuf" */;
-			productName = SwiftProtobuf;
 		};
 		AB49118FC7A518B48ED09051 /* AnkiKit */ = {
 			isa = XCSwiftPackageProductDependency;
@@ -1970,10 +1823,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 7B720D20F213A6E6D8D5745C /* XCRemoteSwiftPackageReference "swift-sharing" */;
 			productName = Sharing;
-		};
-		E780C2AFBBD011F875CCFBEF /* AnkiProtoBridge */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = AnkiProtoBridge;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

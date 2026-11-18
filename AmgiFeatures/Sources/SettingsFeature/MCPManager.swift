@@ -1,34 +1,17 @@
+import AmgiAppCore
 import AnkiKit
 import Foundation
 import Observation
 
-/// App-side authority for MCP configuration. Owns `mcp.json` (written
-/// next to the profiles so the unsandboxed helper reads it directly),
-/// detects installed helper binaries, and renders per-client
-/// registration snippets.
-///
-/// The helper process itself lives in the AnkiBridge package
-/// (`ijuka-mcp` executable); this store only manages its configuration.
+/// App-side authority for MCP configuration. Owns `mcp.json` (in the app-group
+/// container, read by the in-app MCP server) and renders the registration
+/// snippets for external clients: the stdio helper bundled inside the app at
+/// a stable path, with copyable one-liners per client. The app is sandboxed,
+/// so it never writes other apps' config files — copy buttons only.
 @MainActor
 @Observable
 final class MCPManager {
     static let shared = MCPManager()
-
-    /// External clients require a standalone helper. The App Store helper
-    /// inherits the app sandbox and cannot be launched directly by clients.
-    private static func realHomeDirectory() -> String {
-        if let pw = getpwuid(getuid()), let dir = pw.pointee.pw_dir {
-            return String(cString: dir)
-        }
-        return NSHomeDirectory()
-    }
-
-    private static var candidatePaths: [String] {
-        var paths: [String] = []
-        paths.append("\(realHomeDirectory())/bin/ijuka-mcp")
-        paths.append("/usr/local/bin/ijuka-mcp")
-        return paths
-    }
 
     private(set) var settings: MCPSettings
 
@@ -55,24 +38,22 @@ final class MCPManager {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             try encoder.encode(settings).write(to: url, options: .atomic)
+            // The in-app MCP server observes this to broadcast
+            // notifications/tools/list_changed (tier/master switch changed).
+            NotificationCenter.default.post(name: .amgiMCPSettingsChanged, object: nil)
         } catch {
             NSLog("MCPManager: failed to write \(url.path): \(error)")
         }
     }
 
-    // MARK: - Helper binary discovery
+    // MARK: - Bundled helper
 
-    /// First existing helper binary, preferring an explicit install over
-    /// a Debug build product that may vanish with `.build`.
-    var detectedHelperPath: String? {
-        if let override = UserDefaults.standard.string(forKey: "ijuka.mcp.helperPath"),
-           FileManager.default.fileExists(atPath: override) {
-            return override
-        }
-        for candidate in Self.candidatePaths where FileManager.default.fileExists(atPath: candidate) {
-            return candidate
-        }
-        return nil
+    /// The stdio helper shipped inside the app bundle — a stable path, so
+    /// clients register it once and it survives app updates.
+    var helperPath: String {
+        Bundle.main.bundleURL
+            .appendingPathComponent("Contents/MacOS/ijuka-mcp")
+            .path
     }
 
     // MARK: - Registration snippets
@@ -83,23 +64,33 @@ final class MCPManager {
         var id: String { label }
     }
 
-    /// Use uvx even when a standalone helper is installed: some clients
-    /// restrict STDIO commands to uvx/npx. The launcher resolves the native
-    /// helper afresh whenever a client starts it.
+    /// Copyable setup per client. Every snippet uses the bundled helper path.
     var connectionSnippets: [ConnectionSnippet] {
-        [
+        let path = helperPath
+        return [
             .init(
-                label: "Command / Parameters",
-                text: "Command: uvx\nParameters: ijuka-mcp"
+                label: "Claude Code",
+                text: #"claude mcp add ijuka -- "\#(path)""#
             ),
             .init(
-                label: "JSON configuration",
+                label: "Cursor",
                 text: """
                 {
                   "mcpServers": {
                     "ijuka": {
-                      "command": "uvx",
-                      "args": ["ijuka-mcp"]
+                      "command": "\(path)"
+                    }
+                  }
+                }
+                """
+            ),
+            .init(
+                label: "Codex",
+                text: """
+                {
+                  "mcp_servers": {
+                    "ijuka": {
+                      "command": "\(path)"
                     }
                   }
                 }
