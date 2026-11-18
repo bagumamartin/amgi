@@ -19,6 +19,8 @@
 pub mod core;
 pub mod error;
 pub mod guidance;
+#[cfg(test)]
+mod service_indices;
 pub mod store;
 pub mod store_backend;
 pub mod store_collection;

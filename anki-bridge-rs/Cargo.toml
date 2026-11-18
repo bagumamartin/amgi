@@ -34,6 +34,12 @@ tempfile = "3"
 zip = { version = "4.1.0", default-features = false, features = ["deflate"] }
 zstd = "0.13.3"
 
+# Host tests only: verify the hand-copied run_service_method indices against
+# the upstream proto catalog (see src/service_indices.rs).
+[dev-dependencies]
+anki_proto_gen = { path = "../anki-upstream/rslib/proto_gen" }
+prost-reflect = "0.14.7"
+
 [profile.release]
 opt-level = "s"     # Optimize for size (iOS binary)
 lto = true

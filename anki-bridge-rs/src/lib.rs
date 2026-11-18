@@ -18,6 +18,8 @@ mod package;
 mod reader_notes;
 mod review_ahead;
 mod review_times;
+#[cfg(test)]
+mod service_indices;
 mod study_ledger;
 mod tools_service;
 

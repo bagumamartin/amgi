@@ -212,13 +212,15 @@ enum ImageOcclusionMethod {
     static let updateImageOcclusionNote: UInt32 = 5
 }
 
-/// BackendMediaService (41).
+/// BackendMediaService (41). Index 0 is the backend-native
+/// `AddMediaFromUrl`, so the collection methods start at 1, and
+/// `AddMediaFromPath` (3) sits between `AddMediaFile` and `TrashMediaFiles`.
 enum MediaMethod {
-    static let checkMedia: UInt32 = 0
-    static let addMediaFile: UInt32 = 1
-    static let trashMediaFiles: UInt32 = 2
-    static let emptyTrash: UInt32 = 3
-    static let restoreTrash: UInt32 = 4
+    static let checkMedia: UInt32 = 1
+    static let addMediaFile: UInt32 = 2
+    static let trashMediaFiles: UInt32 = 4
+    static let emptyTrash: UInt32 = 5
+    static let restoreTrash: UInt32 = 6
 }
 
 /// BackendCardRenderingService (27). The collection-level service

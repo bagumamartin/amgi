@@ -23,59 +23,60 @@ use crate::error::{tool_error_from_backend_error_bytes, ToolError};
 use crate::store::*;
 
 // Backend service ids (ServiceCatalog.swift `ServiceID`).
-const COLLECTION: u32 = 3; // BackendCollectionService
-const CARDS: u32 = 5;
-const DECKS: u32 = 7;
-const CONFIG: u32 = 9;
-const CARD_RENDERING: u32 = 27;
-const NOTES: u32 = 25;
-const NOTETYPES: u32 = 23;
-const SEARCH: u32 = 29;
-const STATS: u32 = 43;
-const MEDIA: u32 = 41;
-const TAGS: u32 = 45;
+// `pub(crate)` so the service_indices test can check them against the protos.
+pub(crate) const COLLECTION: u32 = 3; // BackendCollectionService
+pub(crate) const CARDS: u32 = 5;
+pub(crate) const DECKS: u32 = 7;
+pub(crate) const CONFIG: u32 = 9;
+pub(crate) const CARD_RENDERING: u32 = 27;
+pub(crate) const NOTES: u32 = 25;
+pub(crate) const NOTETYPES: u32 = 23;
+pub(crate) const SEARCH: u32 = 29;
+pub(crate) const STATS: u32 = 43;
+pub(crate) const MEDIA: u32 = 41;
+pub(crate) const TAGS: u32 = 45;
 
 // Method ids within each service (ServiceCatalog.swift method enums; the
 // collection-service ones are shifted by the six backend-native methods).
-const M_CREATE_BACKUP: u32 = 2;
-const M_GET_UNDO_STATUS: u32 = 7;
-const M_UNDO: u32 = 8;
+pub(crate) const M_CREATE_BACKUP: u32 = 2;
+pub(crate) const M_GET_UNDO_STATUS: u32 = 7;
+pub(crate) const M_UNDO: u32 = 8;
 
-const M_GET_CARD: u32 = 0;
-const M_SET_FLAG: u32 = 4;
+pub(crate) const M_GET_CARD: u32 = 0;
+pub(crate) const M_SET_FLAG: u32 = 4;
 
-const M_NEW_DECK: u32 = 0;
-const M_ADD_DECK: u32 = 1;
-const M_DECK_TREE: u32 = 4;
-const M_REMOVE_DECKS: u32 = 16;
-const M_RENAME_DECK: u32 = 18;
+pub(crate) const M_NEW_DECK: u32 = 0;
+pub(crate) const M_ADD_DECK: u32 = 1;
+pub(crate) const M_DECK_TREE: u32 = 4;
+pub(crate) const M_REMOVE_DECKS: u32 = 16;
+pub(crate) const M_RENAME_DECK: u32 = 18;
 
-const M_GET_CONFIG_JSON: u32 = 0;
-const M_SET_CONFIG_JSON_NO_UNDO: u32 = 2;
+pub(crate) const M_GET_CONFIG_JSON: u32 = 0;
+pub(crate) const M_SET_CONFIG_JSON_NO_UNDO: u32 = 2;
 
-const M_RENDER_EXISTING_CARD: u32 = 6;
+pub(crate) const M_RENDER_EXISTING_CARD: u32 = 6;
 
-const M_NEW_NOTE: u32 = 0;
-const M_ADD_NOTE: u32 = 1;
-const M_UPDATE_NOTES: u32 = 5;
-const M_GET_NOTE: u32 = 6;
-const M_REMOVE_NOTES: u32 = 7;
-const M_CARDS_OF_NOTE: u32 = 12;
+pub(crate) const M_NEW_NOTE: u32 = 0;
+pub(crate) const M_ADD_NOTE: u32 = 1;
+pub(crate) const M_UPDATE_NOTES: u32 = 5;
+pub(crate) const M_GET_NOTE: u32 = 6;
+pub(crate) const M_REMOVE_NOTES: u32 = 7;
+pub(crate) const M_CARDS_OF_NOTE: u32 = 12;
 
-const M_GET_NOTETYPE: u32 = 6;
-const M_GET_NOTETYPE_NAMES: u32 = 8;
-const M_GET_NOTETYPE_ID_BY_NAME: u32 = 10;
+pub(crate) const M_GET_NOTETYPE: u32 = 6;
+pub(crate) const M_GET_NOTETYPE_NAMES: u32 = 8;
+pub(crate) const M_GET_NOTETYPE_ID_BY_NAME: u32 = 10;
 
-const M_SEARCH_CARDS: u32 = 1;
-const M_SEARCH_NOTES: u32 = 2;
+pub(crate) const M_SEARCH_CARDS: u32 = 1;
+pub(crate) const M_SEARCH_NOTES: u32 = 2;
 
-const M_GRAPHS: u32 = 2;
+pub(crate) const M_GRAPHS: u32 = 2;
 
-const M_CHECK_MEDIA: u32 = 0;
-const M_ADD_MEDIA_FILE: u32 = 1;
+pub(crate) const M_CHECK_MEDIA: u32 = 1;
+pub(crate) const M_ADD_MEDIA_FILE: u32 = 2;
 
-const M_ADD_NOTE_TAGS: u32 = 7;
-const M_REMOVE_NOTE_TAGS: u32 = 8;
+pub(crate) const M_ADD_NOTE_TAGS: u32 = 7;
+pub(crate) const M_REMOVE_NOTE_TAGS: u32 = 8;
 
 pub struct BackendStore<'a> {
     pub backend: &'a Backend,

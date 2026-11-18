@@ -129,9 +129,11 @@ version = "0.1.0"
 dependencies = [
  "anki",
  "anki_proto",
+ "anki_proto_gen",
  "chrono",
  "ijuka-tools",
  "prost",
+ "prost-reflect",
  "regex",
  "rusqlite",
  "serde",
@@ -1464,7 +1466,9 @@ version = "0.1.0"
 dependencies = [
  "anki",
  "anki_proto",
+ "anki_proto_gen",
  "prost",
+ "prost-reflect",
  "schemars",
  "serde",
  "serde_json",

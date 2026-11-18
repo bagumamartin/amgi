@@ -37,15 +37,16 @@ use serde::{Deserialize, Serialize};
 use super::engine_call;
 
 // Backend service/method indices (the generated `run_service_method` table).
-const DECKS: u32 = 7;
-const GET_DECK: u32 = 8;
-const GET_DECK_NAMES: u32 = 13;
-const CONFIG: u32 = 9;
-const GET_CONFIG_JSON: u32 = 0;
-const DECK_CONFIG: u32 = 11;
-const GET_DECK_CONFIG: u32 = 1;
-const SCHEDULER: u32 = 13;
-const SCHED_TIMING_TODAY: u32 = 5;
+// `pub(crate)` so the service_indices test can check them against the protos.
+pub(crate) const DECKS: u32 = 7;
+pub(crate) const GET_DECK: u32 = 8;
+pub(crate) const GET_DECK_NAMES: u32 = 13;
+pub(crate) const CONFIG: u32 = 9;
+pub(crate) const GET_CONFIG_JSON: u32 = 0;
+pub(crate) const DECK_CONFIG: u32 = 11;
+pub(crate) const GET_DECK_CONFIG: u32 = 1;
+pub(crate) const SCHEDULER: u32 = 13;
+pub(crate) const SCHED_TIMING_TODAY: u32 = 5;
 
 #[derive(Deserialize)]
 struct Request {
