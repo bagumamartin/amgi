@@ -27,6 +27,10 @@ enum ServiceID {
     // ANY upstream update before trusting these constants.
     /// Amgi-only aux service in anki-bridge-rs (not an engine service).
     static let aux: UInt32 = 200
+    /// The ijuka-tools core (Rust tool registry) in anki-bridge-rs, reached
+    /// through `anki_run_method` with a JSON wire format. Methods in
+    /// `ToolsMethod`; see anki-bridge-rs/src/tools_service.rs.
+    static let tools: UInt32 = 201
 }
 
 /// Collection methods delegated onto BackendCollectionService (3).
@@ -161,6 +165,14 @@ enum AuxMethod {
     static let reviewTimes: UInt32 = 7
     static let studyLedger: UInt32 = 8
     static let reviewAhead: UInt32 = 9
+}
+
+/// Tools service (201) methods: the ijuka-tools core's list/call pair.
+/// JSON wire format on both sides; rc 1 carries a typed JSON error body
+/// (`{"error": {"kind": …}}`), not the protobuf envelope.
+enum ToolsMethod {
+    static let list: UInt32 = 0
+    static let call: UInt32 = 1
 }
 
 /// BackendConfigService (9).

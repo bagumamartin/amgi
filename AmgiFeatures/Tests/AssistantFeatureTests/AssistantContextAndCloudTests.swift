@@ -139,7 +139,7 @@ struct AssistantCloudRequestTests {
     func openAI() throws {
         let conversation = CloudConversation(
             model: AssistantModel(provider: .chatGPT, slug: "gpt-x", name: "GPT"), instructions: "be kind",
-            tools: AssistantCloudTools.make(canFixCard: false, hasReading: false), history: [], prompt: "hi", attachments: [image, pdf]
+            tools: [CloudTool(name: "findNotes", description: "search", parameters: ["type": "object"])], history: [], prompt: "hi", attachments: [image, pdf]
         )
         let request = try conversation.request(.bearer("token"))
         #expect(request.url?.absoluteString == "https://api.openai.com/v1/responses")
@@ -156,7 +156,7 @@ struct AssistantCloudRequestTests {
     func anthropic() throws {
         var conversation = CloudConversation(
             model: AssistantModel(provider: .anthropic, slug: "claude-x", name: "Claude"), instructions: "be kind",
-            tools: AssistantCloudTools.make(canFixCard: true, hasReading: false), history: [CloudHistoryTurn(prompt: "a", attachments: [], reply: "b")],
+            tools: [CloudTool(name: "fixThisCard", description: "fix", parameters: ["type": "object"])], history: [CloudHistoryTurn(prompt: "a", attachments: [], reply: "b")],
             prompt: "hi", attachments: [image, pdf]
         )
         var round = CloudRound()

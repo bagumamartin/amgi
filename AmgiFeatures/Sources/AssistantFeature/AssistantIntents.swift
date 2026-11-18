@@ -10,11 +10,11 @@ import AnkiProtoBridge
 import AnkiServices
 import Dependencies
 import Foundation
-import FoundationModels
 
 /// One line of what the assistant actually did, written by Swift from the
 /// real result — never by the model. The chat shows these verbatim, so a
-/// reply can't claim a save that didn't happen.
+/// reply can't claim a save that didn't happen. The lines are generated from
+/// the typed ``AssistantToolOutcome`` of the tool call that produced them.
 struct AssistantStep: Codable, Hashable, Identifiable, Sendable {
     enum State: String, Codable, Sendable { case running, done, failed, declined }
     var id = UUID()
@@ -59,9 +59,11 @@ struct NoteFixDraft: Identifiable, Sendable {
     var changedCount: Int { fields.filter { $0.included && $0.after != $0.before }.count }
 }
 
-/// Everything the model is allowed to do, as a handful of task-shaped
-/// intents. The model picks an intent and supplies words; Swift resolves
-/// decks, note types and fields, asks the user, writes, and reports.
+/// The chat's context and the device-side half of the assistant's tools:
+/// resolving what a chip points at, retrieval over cards and books, opening
+/// screens, and the review-sheet flows. The model-facing tool list is
+/// generated from the core's manifest plus ``DeviceTools``; only the
+/// device-only tools run through this class.
 ///
 /// The previous design handed a ~3B on-device model raw IDs to carry across a
 /// four-call chain (list decks → list note types → read fields → add). It
@@ -90,6 +92,14 @@ final class AssistantToolbox {
     var isCloud = false
     /// Set when the turn in progress saved something — the head celebrates.
     var savedCount = 0
+    /// The capability tier tool calls run at (`write`, or `full` when the
+    /// user enables it in Settings › AI Assistant).
+    var tier: AgentToolTier = .write
+    /// Calls the tools service (service 201). Wired by the engine; device
+    /// write flows commit their changes through here.
+    var callCoreTool: @Sendable (AgentToolCallRequest) async throws -> AgentToolCallResponse = { _ in
+        throw AgentToolError.unavailable
+    }
     /// The user said no to cards in this turn. Small models re-propose after
     /// a refusal; one "no" per turn is final.
     private var declinedThisTurn = false
@@ -109,31 +119,6 @@ final class AssistantToolbox {
         sources = []
         savedCount = 0
         declinedThisTurn = false
-    }
-
-    // MARK: Study overview
-
-    func studyOverview(focus: String?) async -> String {
-        var step = AssistantStep(icon: "calendar", text: L10n.text("Checking what's due"), state: .running)
-        report(step)
-        do {
-            try checkProfile()
-            let tree = try await decks.fetchTree()
-            var nodes = tree
-            if let focus, let match = Self.flatten(tree).first(where: { Self.matches($0.fullName, focus) }) {
-                nodes = [match]
-            }
-            let lines = nodes.prefix(12).map { node in
-                "\(node.fullName): \(node.counts.newCount) new, \(node.counts.learnCount) learning, \(node.counts.reviewCount) to review"
-            }
-            let due = nodes.reduce(0) { $0 + $1.counts.newCount + $1.counts.learnCount + $1.counts.reviewCount }
-            step.text = due == 0 ? L10n.text("Nothing due right now") : L10n.text("\(due) cards due today")
-            step.state = .done
-            report(step)
-            return lines.isEmpty ? "The collection has no decks yet." : lines.joined(separator: "\n")
-        } catch {
-            return fail(&step, error)
-        }
     }
 
     // MARK: Find notes
@@ -202,6 +187,16 @@ final class AssistantToolbox {
         }.joined(separator: "\n")
     }
 
+    private func hitsPayload(_ found: [AssistantSource]) -> JSONValue {
+        .array(found.map { source in
+            [
+                "title": .string(source.title),
+                "excerpt": .string(source.excerpt),
+                "source": .string(source.sourceID),
+            ]
+        })
+    }
+
     /// A reader-facing location for an index anchor, when it has one.
     private static func place(_ anchor: String) -> String? {
         let parts = anchor.split(separator: ":")
@@ -209,7 +204,7 @@ final class AssistantToolbox {
         return "page \(parts[1])"
     }
 
-    func findNotes(_ question: String, scope: String? = nil) async -> String {
+    func findNotes(_ question: String, scope: String? = nil) async -> AssistantToolOutcome {
         var step = AssistantStep(icon: "magnifyingglass", text: L10n.text("Searching your notes"), state: .running)
         report(step)
         do {
@@ -224,14 +219,15 @@ final class AssistantToolbox {
             step.text = found.isEmpty ? L10n.text("No matching notes") : L10n.text("Found \(found.count) related notes")
             step.state = .done
             report(step)
-            guard !found.isEmpty else {
-                return label == nil
-                    ? "NO_RESULTS: nothing in the collection matches. Say so plainly."
-                    : "NO_RESULTS: nothing in \(label!) matches. Try findNotes again with scope \"collection\", or say so plainly."
-            }
-            return listing(found)
+            let text = found.isEmpty
+                ? "No results: nothing in the collection matches. Say so plainly."
+                : listing(found)
+            return AssistantToolOutcome(
+                kind: .ok, tool: "findNotes", text: text,
+                structured: ["hits": hitsPayload(found)], icon: "magnifyingglass"
+            )
         } catch {
-            return fail(&step, error)
+            return fail(&step, error, tool: "findNotes", icon: "magnifyingglass")
         }
     }
 
@@ -239,7 +235,7 @@ final class AssistantToolbox {
 
     /// Cards closest in meaning to the attached card — or to `text`, or to
     /// the attached passage. For connecting ideas and spotting duplicates.
-    func relatedCards(_ text: String?) async -> String {
+    func relatedCards(_ text: String?) async -> AssistantToolOutcome {
         var step = AssistantStep(icon: "point.3.connected.trianglepath.dotted", text: L10n.text("Finding related cards"), state: .running)
         report(step)
         do {
@@ -254,7 +250,9 @@ final class AssistantToolbox {
             }
             if hits.isEmpty {
                 let query = wanted.isEmpty ? (contexts.first { !$0.reference.isEmpty && $0.type != .collection && $0.type != .deck }?.reference ?? "") : wanted
-                guard !query.isEmpty else { throw AgentToolError.invalid(L10n.text("Attach a card or passage, or say what to compare")) }
+                guard !query.isEmpty else {
+                    throw AgentToolError.invalidInput(field: "text", reason: "attach a card or passage, or say what to compare")
+                }
                 var filter = cardsOnly
                 if wanted.isEmpty, let id = noteID { filter.excludedSources.insert(CollectionRetrievalCoordinator.noteSource(id)) }
                 hits = try await CollectionRetrievalCoordinator.shared.search(String(query.prefix(1500)), limit: hitLimit, filter: filter)
@@ -264,10 +262,16 @@ final class AssistantToolbox {
             step.text = found.isEmpty ? L10n.text("No related cards") : L10n.text("Found \(found.count) related cards")
             step.state = .done
             report(step)
-            guard !found.isEmpty else { return "NO_RESULTS: no other card is related. Say so plainly." }
-            return "Most similar first. Near-identical wording means a likely duplicate.\n" + listing(found)
+            let text = found.isEmpty
+                ? "No results: no other card is related. Say so plainly."
+                : "Most similar first. Near-identical wording means a likely duplicate.\n" + listing(found)
+            return AssistantToolOutcome(
+                kind: .ok, tool: "relatedCards", text: text,
+                structured: ["hits": hitsPayload(found)],
+                icon: "point.3.connected.trianglepath.dotted"
+            )
         } catch {
-            return fail(&step, error)
+            return fail(&step, error, tool: "relatedCards", icon: "point.3.connected.trianglepath.dotted")
         }
     }
 
@@ -294,13 +298,13 @@ final class AssistantToolbox {
     }
 
     /// The parts of the attached reading that no card resembles yet.
-    func findGaps() async -> String {
+    func findGaps() async -> AssistantToolOutcome {
         var step = AssistantStep(icon: "rectangle.dashed", text: L10n.text("Checking what your cards cover"), state: .running)
         report(step)
         do {
             try checkProfile()
             guard let target = readerTarget else {
-                throw AgentToolError.invalid(L10n.text("Open a chapter, page or book first"))
+                throw AgentToolError.invalidInput(field: "context", reason: "open a chapter, page or book first")
             }
             guard ReviewSessionActivity.shared.beginExternalRead() else { throw CancellationError() }
             defer { ReviewSessionActivity.shared.endExternalRead() }
@@ -311,15 +315,23 @@ final class AssistantToolbox {
             step.state = found.isEmpty ? .failed : .done
             report(step)
             guard !found.isEmpty else {
-                return "NO_RESULTS: this reading has not been indexed yet. Tell the user it will be searchable once indexing in Settings › AI Assistant finishes."
+                return AssistantToolOutcome(
+                    kind: .ok, tool: "findGaps",
+                    text: "No results: this reading has not been indexed yet. Tell the user it will be searchable once indexing in Settings › AI Assistant finishes.",
+                    structured: ["gaps": []], icon: "rectangle.dashed"
+                )
             }
             let lines: [String] = gaps.indices.map { index in
                 let similarity = String(format: "%.2f", gaps[index].nearest)
                 return "[\(index + 1)] closest card similarity \(similarity): \(found[index].excerpt.prefix(excerptLength))"
             }
-            return "Passages least covered by the user's cards, least first. Similarity below about 0.5 usually means no card covers it.\n" + lines.joined(separator: "\n")
+            return AssistantToolOutcome(
+                kind: .ok, tool: "findGaps",
+                text: "Passages least covered by the user's cards, least first. Similarity below about 0.5 usually means no card covers it.\n" + lines.joined(separator: "\n"),
+                structured: ["gaps": hitsPayload(found)], icon: "rectangle.dashed"
+            )
         } catch {
-            return fail(&step, error)
+            return fail(&step, error, tool: "findGaps", icon: "rectangle.dashed")
         }
     }
 
@@ -345,24 +357,36 @@ final class AssistantToolbox {
 
     // MARK: Make flashcards
 
-    func makeFlashcards(_ proposed: [(front: String, back: String)], deckHint: String?) async -> String {
+    /// The cards the model proposed, reviewed by the user, then committed
+    /// through the core's `add_note` tool: plan each note (the core's
+    /// proposal), then commit with the plan token.
+    func makeFlashcards(_ proposed: [(front: String, back: String)], deckHint: String?) async -> AssistantToolOutcome {
+        let icon = "rectangle.stack.badge.plus"
         guard !declinedThisTurn else {
-            return "DECLINED: the user already declined cards in this message. Do not propose cards again; acknowledge in one short sentence."
+            return .init(
+                kind: .declined, tool: "makeFlashcards",
+                text: L10n.text("You already declined cards in this message. Do not propose cards again."),
+                icon: icon
+            )
         }
-        var step = AssistantStep(icon: "rectangle.stack.badge.plus", text: L10n.text("Drafting \(proposed.count) cards"), state: .running)
+        var step = AssistantStep(icon: icon, text: L10n.text("Drafting \(proposed.count) cards"), state: .running)
         report(step)
         do {
             try checkProfile()
             let cards = proposed
                 .map { FlashcardDraft.Card(front: $0.front.trimmed, back: $0.back.trimmed) }
                 .filter { !$0.front.isBlank }
-            guard !cards.isEmpty else { throw AgentToolError.invalid(L10n.text("No card text was given")) }
+            guard !cards.isEmpty else {
+                throw AgentToolError.invalidInput(field: "cards", reason: "no card text was given")
+            }
             let allDecks = try await decks.fetchAll()
                 .map { FlashcardDraft.Deck(id: $0.id.rawValue, name: $0.name) }
                 .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-            guard !allDecks.isEmpty else { throw AgentToolError.invalid(L10n.text("Create a deck first")) }
+            guard !allDecks.isEmpty else {
+                throw AgentToolError.invalidInput(field: "deck", reason: "create a deck first")
+            }
             let deckID = resolveDeck(hint: deckHint, in: allDecks)
-            let (notetypeID, notetypeName, fieldCount) = try await basicNotetype()
+            let (notetypeID, notetypeName, fieldNames) = try await basicNotetype()
 
             step.text = L10n.text("Waiting for you to review \(cards.count) cards")
             report(step)
@@ -372,7 +396,11 @@ final class AssistantToolbox {
                 step.state = .declined
                 report(step)
                 declinedThisTurn = true
-                return "DECLINED: the user chose not to add the cards. Nothing was saved. Acknowledge in one short sentence; do not repeat the cards or propose new ones."
+                return .init(
+                    kind: .declined, tool: "makeFlashcards",
+                    text: L10n.text("The user chose not to add the cards. Nothing was saved."),
+                    icon: icon
+                )
             }
             let keep = approved.cards.filter { $0.included && !$0.front.isBlank }
             guard !keep.isEmpty else {
@@ -380,29 +408,60 @@ final class AssistantToolbox {
                 step.state = .declined
                 report(step)
                 declinedThisTurn = true
-                return "DECLINED: the user removed every card. Nothing was saved. Acknowledge in one short sentence."
+                return .init(
+                    kind: .declined, tool: "makeFlashcards",
+                    text: L10n.text("The user removed every card. Nothing was saved."),
+                    icon: icon
+                )
             }
             try checkProfile()
             guard !ReviewSessionCoordinator.shared.hasActiveSession else {
-                throw AgentToolError.invalid(L10n.text("Finish or close the review first, then try again"))
+                throw AgentToolError.invalidInput(field: "", reason: L10n.text("Finish or close the review first, then try again"))
             }
             guard ReviewSessionActivity.shared.beginMutation() else {
-                throw AgentToolError.invalid(L10n.text("The collection is busy. Try again in a moment"))
+                throw AgentToolError.unavailable
             }
             defer { ReviewSessionActivity.shared.endMutation() }
-            let saved = try await Self.addNotes(
-                keep.map { [$0.front, $0.back] }, notetypeID: notetypeID, fieldCount: fieldCount,
-                deckID: approved.deckID
-            )
+            let deckName = allDecks.first { $0.id == approved.deckID }?.name ?? ""
+            var saved = 0
+            var lastError: (any Error)?
+            for card in keep {
+                do {
+                    var fields: [String: ToolJSON] = [:]
+                    for (index, name) in fieldNames.enumerated() {
+                        let value = index == 0 ? card.front : (index == 1 ? card.back : "")
+                        fields[name] = .string(value)
+                    }
+                    let args: ToolJSON = [
+                        "deck": .string(deckName),
+                        "notetype": .string(notetypeName),
+                        "fields": .object(fields),
+                    ]
+                    let plan = try await callCoreTool(.init(tool: "add_note", args: args, tier: tier))
+                    guard let token = plan.planToken else {
+                        throw AgentToolError.engine(code: "no_plan_token", message: plan.text)
+                    }
+                    _ = try await callCoreTool(.init(tool: "add_note", args: args, tier: tier, commit: true, planToken: token))
+                    saved += 1
+                } catch {
+                    lastError = error
+                    break
+                }
+            }
+            guard saved > 0 else { throw lastError ?? AgentToolError.unavailable }
             store.apply(CollectionChanges(card: true, note: true, studyQueues: true))
             savedCount += saved
-            let deckName = allDecks.first { $0.id == approved.deckID }?.name ?? ""
             step.text = L10n.text("Added \(saved) cards to \(deckName)")
             step.state = .done
             report(step)
-            return "SAVED: \(saved) cards were added to the deck \"\(deckName)\". Confirm in one short sentence."
+            return .init(
+                kind: .committed, tool: "makeFlashcards",
+                text: L10n.text("\(saved) cards were added to the deck \"\(deckName)\"."),
+                structured: ["saved": .number(Double(saved)), "deck": .string(deckName)],
+                icon: icon
+            )
         } catch {
-            return fail(&step, error)
+            return fail(&step, error, tool: "makeFlashcards", icon: icon)
         }
     }
 
@@ -476,20 +535,25 @@ final class AssistantToolbox {
         return try? await decks.fetchAll().first { $0.id.rawValue == id }?.name
     }
 
-    func fixThisCard(_ fixes: [(field: String, text: String)]) async -> String {
+    func fixThisCard(_ fixes: [(field: String, text: String)]) async -> AssistantToolOutcome {
+        let icon = "pencil"
         guard !declinedThisTurn else {
-            return "DECLINED: the user already declined a change in this message. Acknowledge in one short sentence."
+            return .init(
+                kind: .declined, tool: "fixThisCard",
+                text: L10n.text("You already declined a change in this message."),
+                icon: icon
+            )
         }
-        var step = AssistantStep(icon: "pencil", text: L10n.text("Preparing a correction"), state: .running)
+        var step = AssistantStep(icon: icon, text: L10n.text("Preparing a correction"), state: .running)
         report(step)
         do {
             try checkProfile()
             guard let id = noteID else {
-                throw AgentToolError.invalid(L10n.text("Open the card you want to fix, then ask again"))
+                throw AgentToolError.invalidInput(field: "context", reason: L10n.text("Open the card you want to fix, then ask again"))
             }
             guard let activation = backend.collectionActivationID else { throw AssistantError.profileChanged }
             guard let note = try await notes.fetch(NoteID(id)) else {
-                throw AgentToolError.invalid(L10n.text("This card no longer exists"))
+                throw AgentToolError.invalidInput(field: "note_id", reason: L10n.text("This card no longer exists"))
             }
             let names = try await notetypes.get(note.mid).fields.map(\.name)
             let current = note.flds.components(separatedBy: "\u{1f}")
@@ -509,7 +573,10 @@ final class AssistantToolbox {
                 step.text = L10n.text("The suggested text matched the card")
                 step.state = .failed
                 report(step)
-                return "UNCHANGED: the text you sent is what the card already says. Call fixThisCard again with the NEW text the user asked for, or ask the user what to change."
+                return .init(
+                    kind: .failed, tool: "fixThisCard",
+                    error: .invalidInput(field: "fixes", reason: "the text sent is what the card already says; send the NEW text the user asked for")
+                )
             }
 
             step.text = L10n.text("Waiting for you to review the correction")
@@ -519,18 +586,26 @@ final class AssistantToolbox {
                 step.state = .declined
                 report(step)
                 declinedThisTurn = true
-                return "DECLINED: the user kept the card unchanged. Nothing was saved. Acknowledge in one short sentence."
+                return .init(
+                    kind: .declined, tool: "fixThisCard",
+                    text: L10n.text("The user kept the card unchanged. Nothing was saved."),
+                    icon: icon
+                )
             }
             guard approved.changedCount > 0 else {
                 step.text = L10n.text("No changes were selected")
                 step.state = .declined
                 report(step)
                 declinedThisTurn = true
-                return "DECLINED: the user deselected every change. Nothing was saved."
+                return .init(
+                    kind: .declined, tool: "fixThisCard",
+                    text: L10n.text("The user deselected every change. Nothing was saved."),
+                    icon: icon
+                )
             }
             try checkProfile()
             guard ReviewSessionActivity.shared.beginMutation() else {
-                throw AgentToolError.invalid(L10n.text("The collection is busy. Try again in a moment"))
+                throw AgentToolError.unavailable
             }
             defer { ReviewSessionActivity.shared.endMutation() }
             try await Self.saveCorrection(approved, expected: note, fieldNames: names, activation: activation)
@@ -541,9 +616,14 @@ final class AssistantToolbox {
             step.text = count == 1 ? L10n.text("Updated 1 field") : L10n.text("Updated \(count) fields")
             step.state = .done
             report(step)
-            return "SAVED: the card was updated. Confirm in one short sentence."
+            return .init(
+                kind: .committed, tool: "fixThisCard",
+                text: count == 1 ? L10n.text("The card was updated (1 field).") : L10n.text("The card was updated (\(count) fields)."),
+                structured: ["updated_fields": .number(Double(count))],
+                icon: icon
+            )
         } catch {
-            return fail(&step, error)
+            return fail(&step, error, tool: "fixThisCard", icon: icon)
         }
     }
 
@@ -580,7 +660,10 @@ final class AssistantToolbox {
                       values.indices.contains(field.id)
                           && field.name == names[field.id] && field.before == values[field.id]
                   }) else {
-                throw AgentToolError.invalid(L10n.text("This card changed while you were reviewing the correction. Ask again to review the latest version."))
+                throw AgentToolError.invalidInput(
+                    field: "note",
+                    reason: L10n.text("This card changed while you were reviewing the correction. Ask again to review the latest version.")
+                )
             }
             for field in approved.fields where field.included {
                 values[field.id] = field.after
@@ -592,40 +675,51 @@ final class AssistantToolbox {
 
     // MARK: Open
 
-    func open(destination: String, target: String?) async -> String {
+    func open(destination: String, target: String?) async -> AssistantToolOutcome {
+        let icon = "arrow.up.forward.app"
         do {
             try checkProfile()
+            let text: String
             switch destination {
             case "review":
                 let all = try await decks.fetchAll().map { FlashcardDraft.Deck(id: $0.id.rawValue, name: $0.name) }
                 let id = resolveDeck(hint: target, in: all)
                 report(AssistantStep(icon: "play.rectangle", text: L10n.text("Opening review"), state: .done))
                 open(.review(id))
+                text = L10n.text("Opened review.")
             case "browse":
                 report(AssistantStep(icon: "rectangle.and.text.magnifyingglass", text: L10n.text("Opening Browse"), state: .done))
                 open(.browse(target ?? ""))
+                text = L10n.text("Opened Browse.")
             case "stats":
                 report(AssistantStep(icon: "chart.bar", text: L10n.text("Opening Stats"), state: .done))
                 open(.section("stats"))
+                text = L10n.text("Opened Stats.")
             default:
                 report(AssistantStep(icon: "books.vertical", text: L10n.text("Opening Library"), state: .done))
                 open(.section("library"))
+                text = L10n.text("Opened the Library.")
             }
-            return "OPENED"
+            return .init(kind: .ok, tool: "openScreen", text: text, icon: icon)
         } catch {
-            var step = AssistantStep(icon: "arrow.up.forward.app", text: "", state: .failed)
-            return fail(&step, error)
+            var step = AssistantStep(icon: icon, text: "", state: .failed)
+            return fail(&step, error, tool: "openScreen", icon: icon)
         }
     }
 
     // MARK: Helpers
 
-    private func fail(_ step: inout AssistantStep, _ error: any Error) -> String {
-        let reason = (error as? any LocalizedError)?.errorDescription ?? error.localizedDescription
+    /// A failed outcome: the typed error for the model, a failed step for the
+    /// chat — no string prefixes.
+    private func fail(_ step: inout AssistantStep, _ error: any Error, tool: String, icon: String) -> AssistantToolOutcome {
+        let toolError = error as? AgentToolError
+        let reason = toolError?.errorDescription ?? (error as? any LocalizedError)?.errorDescription ?? error.localizedDescription
         step.text = reason
         step.state = .failed
         report(step)
-        return "FAILED: \(reason). Nothing was changed. Tell the user briefly; do not claim success."
+        return AssistantToolOutcome(
+            kind: .failed, tool: tool, text: reason, error: toolError, icon: icon
+        )
     }
 
     private func checkProfile() throws {
@@ -656,150 +750,18 @@ final class AssistantToolbox {
 
     /// "Basic" when it exists, otherwise the first note type with at least a
     /// front and a back.
-    private func basicNotetype() async throws -> (NotetypeID, String, Int) {
+    private func basicNotetype() async throws -> (NotetypeID, String, [String]) {
         let types = try await notetypes.listAll()
         let ordered = types.filter { $0.name == "Basic" } + types.filter { $0.name != "Basic" }
         for entry in ordered {
             let type = try await notetypes.get(entry.id)
-            if type.fields.count >= 2 { return (type.id, type.name, type.fields.count) }
+            if type.fields.count >= 2 { return (type.id, type.name, type.fields.map(\.name)) }
         }
-        throw AgentToolError.invalid(L10n.text("No note type with a front and back exists"))
+        throw AgentToolError.invalidInput(field: "notetype", reason: "no note type with a front and back exists")
     }
-
-    @concurrent private static func addNotes(_ cards: [[String]], notetypeID: NotetypeID, fieldCount: Int, deckID: Int64) async throws -> Int {
-        @Dependency(\.ankiBackend) var backend
-        @Dependency(\.notesService) var notes
-        return try backend.withLifecycleAccess {
-            var saved = 0
-            for fields in cards {
-                var template = try notes.newNote(notetypeID)
-                template.fields = fields + Array(repeating: "", count: max(0, fieldCount - fields.count))
-                _ = try backend.invoke(.addNoteWithResult(template: template, deckId: DeckID(deckID)))
-                saved += 1
-            }
-            return saved
-        }
-    }
-}
-
-enum AgentToolError: LocalizedError {
-    case invalid(String)
-    var errorDescription: String? { if case .invalid(let reason) = self { reason } else { nil } }
 }
 
 private extension String {
     var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
     var isBlank: Bool { trimmed.isEmpty }
-}
-
-// MARK: - Foundation Models intents
-
-struct StudyOverviewIntent: Tool {
-    let toolbox: AssistantToolbox
-    let name = "studyOverview"
-    let description = "Cards due today in each deck. Use when the user asks what to study, how much is due, or about their workload."
-
-    @Generable struct Arguments {
-        @Guide(description: "A deck the user named, if any")
-        var deck: String?
-    }
-
-    @concurrent func call(arguments: Arguments) async throws -> String {
-        await toolbox.studyOverview(focus: arguments.deck)
-    }
-}
-
-struct FindNotesIntent: Tool {
-    let toolbox: AssistantToolbox
-    let name = "findNotes"
-    let description = "Search the user's own flashcards, notes and books. Use when the answer should come from what they have studied."
-
-    @Generable struct Arguments {
-        @Guide(description: "What to look for, in the user's words")
-        var question: String
-        @Guide(description: "Where to search: auto (the attached book or deck, else everything), collection, cards, or books")
-        var scope: String?
-    }
-
-    @concurrent func call(arguments: Arguments) async throws -> String {
-        await toolbox.findNotes(arguments.question, scope: arguments.scope)
-    }
-}
-
-struct RelatedCardsIntent: Tool {
-    let toolbox: AssistantToolbox
-    let name = "relatedCards"
-    let description = "Other cards similar to the attached card. Use when the user asks what it relates to, or whether it is a duplicate."
-
-    @Generable struct Arguments {
-        @Guide(description: "Text to compare instead of the attached card, if the user gave some")
-        var text: String?
-    }
-
-    @concurrent func call(arguments: Arguments) async throws -> String {
-        await toolbox.relatedCards(arguments.text)
-    }
-}
-
-struct MakeFlashcardsIntent: Tool {
-    let toolbox: AssistantToolbox
-    let name = "makeFlashcards"
-    let description = "Create flashcards. Use only when the user asks to make, add or create cards. The user reviews them before anything is saved."
-
-    @Generable struct Card {
-        @Guide(description: "The question or prompt side")
-        var front: String
-        @Guide(description: "The answer side")
-        var back: String
-    }
-
-    @Generable struct Arguments {
-        @Guide(description: "The flashcards to create", .maximumCount(12))
-        var cards: [Card]
-        @Guide(description: "The deck the user named, if any")
-        var deck: String?
-    }
-
-    @concurrent func call(arguments: Arguments) async throws -> String {
-        await toolbox.makeFlashcards(arguments.cards.map { ($0.front, $0.back) }, deckHint: arguments.deck)
-    }
-}
-
-struct FixThisCardIntent: Tool {
-    let toolbox: AssistantToolbox
-    let name = "fixThisCard"
-    let description = "Correct or improve the card the user is looking at. Use only when they say it is wrong, has a typo, is unclear, or ask to change it. The user reviews the change before it is saved."
-
-    @Generable struct FieldFix {
-        @Guide(description: "The field to change, using a field name from <screen>, for example Front or Back")
-        var field: String
-        @Guide(description: "The NEW text the field should contain after the fix. If the user gave the wording, use it exactly. Never the current text.")
-        var text: String
-    }
-
-    @Generable struct Arguments {
-        @Guide(description: "Only the fields that change", .maximumCount(6))
-        var fixes: [FieldFix]
-    }
-
-    @concurrent func call(arguments: Arguments) async throws -> String {
-        await toolbox.fixThisCard(arguments.fixes.map { ($0.field, $0.text) })
-    }
-}
-
-struct OpenScreenIntent: Tool {
-    let toolbox: AssistantToolbox
-    let name = "openScreen"
-    let description = "Open part of the app: start reviewing a deck, browse cards, see stats, or go to the library. Use only when the user asks to go somewhere or start studying."
-
-    @Generable struct Arguments {
-        @Guide(description: "Where to go", .anyOf(["review", "browse", "stats", "library"]))
-        var destination: String
-        @Guide(description: "Deck name for review, or search words for browse")
-        var target: String?
-    }
-
-    @concurrent func call(arguments: Arguments) async throws -> String {
-        await toolbox.open(destination: arguments.destination, target: arguments.target)
-    }
 }

@@ -204,8 +204,11 @@ let package = Package(
             name: "AnkiServicesTests",
             dependencies: [
                 "AnkiServices",
+                "AnkiKit",
+                "AnkiBackend",
                 .product(name: "Dependencies", package: "swift-dependencies"),
             ],
+            resources: [.copy("Resources/tool-manifest-fixture.json")],
             swiftSettings: sharedSwiftSettings
         ),
         .testTarget(

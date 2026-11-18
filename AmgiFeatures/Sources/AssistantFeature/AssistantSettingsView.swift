@@ -12,6 +12,8 @@ public struct AssistantSettingsView: View {
     private var exposeNoteTitles = false
     @AppStorage(AutomationPreferences.spotlightDeckNamesKey)
     private var spotlightDeckNames = true
+    @AppStorage(AutomationPreferences.assistantFullToolTierKey)
+    private var fullToolTier = false
 
     public init() {}
 
@@ -25,6 +27,7 @@ public struct AssistantSettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: AmgiSpacing.xl) {
                 modelsPanel
+                toolAccessPanel
                 retrievalPanel
                 systemSearchPanel
                 privacyPanel
@@ -143,6 +146,30 @@ public struct AssistantSettingsView: View {
         }
         .padding(.horizontal, AmgiSpacing.lg)
         .frame(minHeight: 56)
+    }
+
+    /// The assistant's capability tier over the tool core: `write` by
+    /// default, `full` (destructive tools, each behind an explicit
+    /// confirmation with a snapshot) when enabled here.
+    private var toolAccessPanel: some View {
+        VStack(alignment: .leading, spacing: AmgiSpacing.sm) {
+            AssistantSettingsHeader("Tool access")
+            AssistantSettingsPanel {
+                Toggle(isOn: $fullToolTier) {
+                    AssistantSettingsLabel(
+                        title: "Full access",
+                        subtitle: "Lets the assistant run destructive tools such as deleting decks or notes. Each one still asks for an explicit confirmation and takes a backup first."
+                    )
+                }
+                .tint(palette.accent)
+                .padding(AmgiSpacing.lg)
+            }
+            Text("By default the assistant can read everything and make reviewed changes (new decks, notes, tags, flags) but not delete anything.")
+                .amgiFont(.caption)
+                .foregroundStyle(palette.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, AmgiSpacing.xs)
+        }
     }
 
     private var systemSearchPanel: some View {

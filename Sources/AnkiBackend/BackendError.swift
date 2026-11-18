@@ -37,13 +37,20 @@ public struct BackendError: Error, LocalizedError, CustomStringConvertible, Send
 
     public let kind: Kind
     public let message: String
+    /// The raw rc-1 body, when the FFI produced one. JSON-wire services
+    /// (aux 200, tools 201) return typed JSON error bodies here instead of
+    /// the protobuf envelope, so callers can decode them structurally rather
+    /// than parsing `message`.
+    public let rawBytes: Data?
 
     public init(kind: Kind, message: String) {
         self.kind = kind
         self.message = message
+        self.rawBytes = nil
     }
 
     public init(errorBytes: Data) {
+        self.rawBytes = errorBytes
         if let parsed = try? Anki_Backend_BackendError(serializedBytes: errorBytes) {
             self.kind = Kind(parsed.kind)
             self.message = parsed.message

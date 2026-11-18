@@ -46,11 +46,21 @@ enum CloudErrorText {
     }
 }
 
-/// A function the model may call, described as JSON Schema.
+/// A function the model may call, described as JSON Schema. Generated from
+/// an ``AssistantToolSpec``; `strict` is set where the schema is strict-mode
+/// compatible (OpenAI only — Anthropic's input_schema has no strict flag).
 struct CloudTool: Sendable {
     let name: String
     let description: String
     let parameters: JSONValue
+    var strict: Bool = false
+
+    init(name: String, description: String, parameters: JSONValue, strict: Bool = false) {
+        self.name = name
+        self.description = description
+        self.parameters = parameters
+        self.strict = strict
+    }
 }
 
 struct CloudToolCall: Sendable, Hashable {
@@ -208,7 +218,7 @@ struct CloudConversation: Sendable {
             if includeReasoning { body["include"] = ["reasoning.encrypted_content"] }
             if !tools.isEmpty {
                 body["tools"] = .array(tools.map {
-                    ["type": "function", "name": .string($0.name), "description": .string($0.description), "parameters": $0.parameters, "strict": false]
+                    ["type": "function", "name": .string($0.name), "description": .string($0.description), "parameters": $0.parameters, "strict": .bool($0.strict)]
                 })
                 body["parallel_tool_calls"] = false
             }

@@ -1,6 +1,7 @@
 import AmgiAppCore
 import AmgiUI
 import AnkiClients
+import AnkiKit
 import Dependencies
 import Foundation
 import FoundationModels
@@ -38,6 +39,8 @@ final class AssistantEngine {
         var sources: [AssistantSource] = []
         var error: String?
         var stopped = false
+        /// The step budget ran out mid-turn; the chat shows a Continue action.
+        var continueOffered = false
         /// The ChatGPT plan's limit stopped this turn.
         var usageLimited = false
         /// Sent with this message. Data only lives for the session; the
@@ -76,6 +79,11 @@ final class AssistantEngine {
     let profile: ProfileContext
     let history: SessionManagerViewModel
     let toolbox: AssistantToolbox
+    /// The assistant's tool surface: the core's manifest plus the device-only
+    /// Swift tools, merged into one spec list both adapters generate from.
+    @ObservationIgnored private let registry: AssistantToolRegistry
+    /// The capability tier the assistant's tool calls run at.
+    let toolTier: AgentToolTier
     private(set) var turns: [Turn] = []
     private(set) var phase: Phase = .idle
     /// A short-lived mood after a turn — celebrating a save, confused by an
@@ -128,6 +136,12 @@ final class AssistantEngine {
     @ObservationIgnored private var turnTask: Task<Void, Never>?
     @ObservationIgnored private var reviewContinuation: CheckedContinuation<FlashcardDraft?, Never>?
     @ObservationIgnored private var fixContinuation: CheckedContinuation<NoteFixDraft?, Never>?
+    @ObservationIgnored private var proposalContinuation: CheckedContinuation<Bool, Never>?
+    /// A core proposal (write/destructive) waiting on the user's review.
+    private(set) var pendingProposal: ToolProposal?
+    /// Conversations stashed when the step budget ran out, by turn id —
+    /// Continue resumes them.
+    @ObservationIgnored private var loopConversations: [UUID: CloudConversation] = [:]
     @ObservationIgnored private var reactionTask: Task<Void, Never>?
     /// The screen's chips after resolving, for a new chat.
     @ObservationIgnored private var resolvedLaunch: [AssistantContext] = []
@@ -146,9 +160,18 @@ final class AssistantEngine {
         history = SessionManagerViewModel(userDefaults: UserDefaults(suiteName: "ijuka.assistant.\(profile.id)\(fixture)") ?? .standard)
         history.configure(persistence: store.provider, autoLoad: false)
         toolbox = AssistantToolbox(profile: profile, contexts: contexts)
+        toolTier = AutomationPreferences.assistantFullToolTier ? .full : .write
+        toolbox.tier = toolTier
+        registry = AssistantToolRegistry(toolbox: toolbox, tier: toolTier)
         toolbox.report = { [weak self] step in self?.record(step) }
         toolbox.review = { [weak self] draft in await self?.requestReview(draft) }
         toolbox.reviewFix = { [weak self] draft in await self?.requestFix(draft) }
+        toolbox.callCoreTool = { [weak registry] request in
+            guard let registry else { throw AgentToolError.unavailable }
+            return try await registry.callCore(request)
+        }
+        registry.report = { [weak self] step in self?.record(step) }
+        registry.reviewProposal = { [weak self] proposal in await self?.requestProposal(proposal) ?? false }
     }
 
     /// Every presentation opens on a fresh chat, as Craft does; history is
@@ -158,6 +181,9 @@ final class AssistantEngine {
         // Name what each chip only points at: a card by its front and deck,
         // a deck by its workload, the collection by its decks.
         await resolveContexts()
+        // The tool manifest comes from the core; the adapters generate both
+        // tool lists from it.
+        await registry.refreshManifest()
         // Says hello as the sheet settles, then gets on with attending.
         react(.happy, for: 1.6)
         // Load the model and instructions while the user reads the
@@ -209,6 +235,7 @@ final class AssistantEngine {
         turnTask?.cancel()
         resolveReview(nil)
         resolveFix(nil)
+        resolveProposal(false)
     }
 
     /// The consent sheet's answer. Accepting records consent for the
@@ -238,31 +265,37 @@ final class AssistantEngine {
             } else {
                 await fallbackReply(turn)
             }
-            update(turn.id) { $0.sources = self.toolbox.sources }
-            let declined = turns.first { $0.id == turn.id }?.steps.contains { $0.state == .declined } ?? false
-            if toolbox.savedCount > 0 {
-                react(.celebrating, for: 3)
-            } else if declined {
-                react(.shy, for: 2.2)
-            } else {
-                // A small, satisfied beat at the end of an answer.
-                react(.happy, for: 1.4)
-            }
-            await persist(turn.id, in: session)
+            await finishTurn(turn, in: session)
         } catch is CancellationError {
             update(turn.id) { $0.stopped = true }
             react(.surprised, for: 1.2)
             if let session = activeSession { await persist(turn.id, in: session) }
         } catch {
-            var limited = false
-            if case AssistantCloudError.provider(code: "subscription_sharing_usage_limit_exceeded", _) = error { limited = true }
             update(turn.id) {
                 $0.error = Self.describe(error)
-                $0.usageLimited = limited
+                $0.usageLimited = false
             }
-            react(limited ? .sad : .confused, for: 3)
+            if case AssistantCloudError.provider(code: "subscription_sharing_usage_limit_exceeded", _) = error {
+                update(turn.id) { $0.usageLimited = true }
+            }
+            react(turns.first { $0.id == turn.id }?.usageLimited == true ? .sad : .confused, for: 3)
             if let session = activeSession { await persist(turn.id, in: session) }
         }
+    }
+
+    /// The shared tail of a turn: sources, the mood, persistence.
+    private func finishTurn(_ turn: Turn, in session: ChatSession) async {
+        update(turn.id) { $0.sources = self.toolbox.sources }
+        let declined = turns.first { $0.id == turn.id }?.steps.contains { $0.state == .declined } ?? false
+        if toolbox.savedCount > 0 {
+            react(.celebrating, for: 3)
+        } else if declined {
+            react(.shy, for: 2.2)
+        } else {
+            // A small, satisfied beat at the end of an answer.
+            react(.happy, for: 1.4)
+        }
+        await persist(turn.id, in: session)
     }
 
     private func generate(_ turn: Turn) async throws {
@@ -305,11 +338,13 @@ final class AssistantEngine {
         languageSessionKey = contexts.map(\.id)
         toolbox.contexts = contexts
         toolbox.isCloud = false
-        let tools: [any Tool] = [
-            StudyOverviewIntent(toolbox: toolbox), FindNotesIntent(toolbox: toolbox),
-            MakeFlashcardsIntent(toolbox: toolbox), OpenScreenIntent(toolbox: toolbox),
-        ] + (toolbox.noteID != nil ? [FixThisCardIntent(toolbox: toolbox), RelatedCardsIntent(toolbox: toolbox)] : [])
-        let seed = LanguageModelSession(tools: tools, instructions: AssistantInstructions.make(contexts, cloud: false))
+        // A routed subset of at most 6 tools chosen from the attached
+        // context, generated from the manifest + device tools like the cloud
+        // list is.
+        let routed = registry.foundationSpecs(for: contexts)
+        let tools: [any Tool] = routed.map { SpecFoundationTool(spec: $0) }
+        let toolLines = routed.map { "- \($0.name): \($0.description)" }
+        let seed = LanguageModelSession(tools: tools, instructions: AssistantInstructions.make(contexts, cloud: false, toolDescriptions: toolLines))
         // Resume with the last few exchanges as plain text. Earlier tool
         // traffic is dropped on purpose: it is what overflows a 4k window.
         let prior = turns.dropLast().filter { $0.error == nil && !$0.reply.isEmpty }.suffix(count)
@@ -325,6 +360,10 @@ final class AssistantEngine {
 
     /// Streams a reply from a cloud model, running the tools it asks for
     /// (each through the same review sheets) until it answers in prose.
+    /// One loop for every provider: the driver holds the step budget (24
+    /// tool rounds — when it runs out the turn ends with a visible Continue
+    /// action) and the retry policy (429/5xx/dropped streams, 3 attempts,
+    /// never replaying committed tool calls).
     private func generateInCloud(_ turn: Turn, model: AssistantModel) async throws {
         // Engine-path gate: a cloud turn needs the provider's recorded
         // consent before any context is gathered or request built.
@@ -362,27 +401,82 @@ final class AssistantEngine {
         current = try await imageContexts(current)
         update(turn.id) { $0.info.contexts = current }
         let images = try await cardMedia(for: turn, contexts: current + retrieved)
-        var conversation = CloudConversation(
+        let toolLines = registry.specs.map { "- \($0.name): \($0.description)" }
+        let conversation = CloudConversation(
             model: model,
-            instructions: AssistantInstructions.make(contexts + retrieved, cloud: true, inline: true),
-            tools: AssistantCloudTools.make(canFixCard: toolbox.noteID != nil, hasReading: contexts.isReader),
+            instructions: AssistantInstructions.make(contexts + retrieved, cloud: true, inline: true, toolDescriptions: toolLines),
+            tools: registry.cloudTools(),
             history: history, prompt: turn.prompt, attachments: turn.attachments,
             context: images.appendingWarnings(to: AssistantInstructions.block(current + retrieved, cloud: true)),
             cardImages: images.images
         )
-        for _ in 0..<8 {
-            let round = try await streamRound(&conversation, turnID: turn.id)
-            guard !round.calls.isEmpty else { return }
-            var results: [(CloudToolCall, String)] = []
-            for call in round.calls {
-                try Task.checkCancellation()
-                phase = .working
-                results.append((call, await AssistantCloudTools.run(call, with: toolbox)))
-            }
-            conversation.append(round, results: results)
-            update(turn.id) { if !$0.reply.isEmpty, !$0.reply.hasSuffix("\n\n") { $0.reply += "\n\n" } }
-            phase = .thinking
+        let (result, updated) = try await makeDriver(turnID: turn.id).run(conversation: conversation, provider: model.provider)
+        loopConversations[turn.id] = result == .budgetExhausted ? updated : nil
+        if result == .budgetExhausted {
+            update(turn.id) { $0.continueOffered = true }
         }
+    }
+
+    /// The turn's Continue action: resumes the stashed conversation with a
+    /// fresh step budget.
+    func continueTurn() {
+        guard phase == .idle, let turn = turns.last, turn.continueOffered,
+              let conversation = loopConversations[turn.id] else { return }
+        update(turn.id) { $0.continueOffered = false }
+        phase = .thinking
+        turnTask = Task { [weak self] in await self?.resumeCloud(turn: turn, conversation: conversation) }
+    }
+
+    private func resumeCloud(turn: Turn, conversation: CloudConversation) async {
+        defer {
+            phase = .idle
+            turnTask = nil
+        }
+        do {
+            let session = try await ensureSession(firstPrompt: turn.prompt)
+            let (result, updated) = try await makeDriver(turnID: turn.id).run(conversation: conversation, provider: model.provider)
+            loopConversations[turn.id] = result == .budgetExhausted ? updated : nil
+            if result == .budgetExhausted {
+                update(turn.id) { $0.continueOffered = true }
+            }
+            await finishTurn(turn, in: session)
+        } catch is CancellationError {
+            update(turn.id) { $0.stopped = true }
+            if let session = activeSession { await persist(turn.id, in: session) }
+        } catch {
+            update(turn.id) { $0.error = Self.describe(error) }
+            if let session = activeSession { await persist(turn.id, in: session) }
+        }
+    }
+
+    /// The one loop every cloud provider runs through: consent per attempt,
+    /// retry with backoff on 429/5xx/dropped streams, tool calls executed
+    /// (and appended) only after a round finishes.
+    private func makeDriver(turnID: UUID) -> CloudTurnDriver {
+        CloudTurnDriver(
+            streamRound: { [weak self] conversation, _ in
+                guard let self else { throw AssistantCloudError.interrupted }
+                return try await self.streamRound(&conversation, turnID: turnID)
+            },
+            consent: { [weak self] provider in
+                try self?.cloudConsent.requireConsent(for: provider)
+            },
+            checkCancellation: { try Task.checkCancellation() },
+            runTools: { [weak self] _, calls in
+                guard let self else { return calls.map { ($0, #"{"status":"failed","text":"the turn ended"}"#) } }
+                var results: [(CloudToolCall, String)] = []
+                for call in calls {
+                    try Task.checkCancellation()
+                    self.phase = .working
+                    results.append((call, await self.registry.run(call).modelPayload))
+                }
+                self.update(turnID) { turn in
+                    if !turn.reply.isEmpty, !turn.reply.hasSuffix("\n\n") { turn.reply += "\n\n" }
+                }
+                self.phase = .thinking
+                return results
+            }
+        )
     }
 
     private func imageContexts(_ contexts: [AssistantContext]) async throws -> [AssistantContext] {
@@ -505,6 +599,28 @@ final class AssistantEngine {
         pendingDraft = nil
         reviewContinuation?.resume(returning: draft)
         reviewContinuation = nil
+    }
+
+    /// A core proposal (a write or destructive tool's plan) is waiting on the
+    /// user's review; the chat presents the sheet for `pendingProposal`.
+    private func requestProposal(_ proposal: ToolProposal) async -> Bool {
+        resolveProposal(false)
+        phase = .reviewing
+        pendingProposal = proposal
+        let result = await withTaskCancellationHandler {
+            await withCheckedContinuation { proposalContinuation = $0 }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.resolveProposal(false) }
+        }
+        phase = .working
+        return result
+    }
+
+    /// Called by the proposal sheet; `false` declines the change.
+    func resolveProposal(_ approved: Bool) {
+        pendingProposal = nil
+        proposalContinuation?.resume(returning: approved)
+        proposalContinuation = nil
     }
 
     private func react(_ mood: AssistantMood, for seconds: Double) {
@@ -713,7 +829,10 @@ enum AssistantInstructions {
         return Locale(identifier: "en").localizedString(forIdentifier: tag) ?? tag
     }
 
-    static func make(_ contexts: [AssistantContext], cloud: Bool, inline: Bool = false, language: String = appLanguage) -> String {
+    static func make(
+        _ contexts: [AssistantContext], cloud: Bool, inline: Bool = false,
+        language: String = appLanguage, toolDescriptions: [String] = []
+    ) -> String {
         let nothing = "Answer from general knowledge; reach into the user's collection only when they ask about it."
         let about: String
         if inline {
@@ -728,19 +847,15 @@ enum AssistantInstructions {
             \(block(contexts, cloud: cloud))
             """
         }
-        let hasCard = contexts.contains { $0.type == .note || $0.type == .review }
-        let related = cloud
-            ? "\n- relatedCards: cards similar to the attached card or to some text — to tie an answer to what the user already knows, or to check for duplicates."
-            : hasCard ? "\n- relatedCards: other cards like the attached one, or whether it is a duplicate." : ""
-        let gaps = cloud && contexts.isReader
-            ? "\n- findGaps: the parts of the attached reading no card covers yet. Use it when asked what is missing, and before making cards for a chapter so they fill gaps."
-            : ""
         let excerpts = contexts.contains { $0.type == .passage && $0.sourceID?.hasPrefix("book:") == true }
             ? " The excerpts were retrieved from the attached book for this message: ground the answer in them, and say so when they do not answer the question."
             : ""
         let style = cloud
             ? "Use Markdown when it helps: short paragraphs, lists, **bold** for key terms. Keep answers focused. Read attached photos, PDFs, and card images directly. A field marked [Image: ...] is not empty. If its image was not attached, explain that it is unavailable instead of calling the card empty."
             : "Default to one to four sentences; use a short list only when it really helps. A field marked [Image: ...] is not empty, but this on-device text model cannot see its image. Explain that limitation rather than claiming the card is blank."
+        let tools = toolDescriptions.isEmpty
+            ? "Use the available tools only when the request needs the user's own collection or an action."
+            : "Use a tool only when the request needs the user's own collection or an action:\n" + toolDescriptions.map { "- \($0)" }.joined(separator: "\n")
         return """
         You are the study companion inside Ijuka, a flashcard and reading app. Sound like a friendly, sharp tutor: warm, brief and concrete. \(style)
 
@@ -748,14 +863,9 @@ enum AssistantInstructions {
 
         Answer greetings, small talk and general knowledge questions directly, without tools.
 
-        Use a tool only when the request needs the user's own collection or an action:
-        - studyOverview: what is due, what to study, workload.
-        - findNotes: questions about what the user has studied or saved. With a book or deck attached it searches that first.\(related)
-        - makeFlashcards: only when the user asks for cards. Write clear, atomic cards: one fact each, the front phrased as a question.\(gaps)
-        - openScreen: only when the user asks to go somewhere or start reviewing.
-        - fixThisCard (only when a card is attached): when the user says the card is wrong, has a typo or is unclear, or asks to change it. Send the complete corrected text for each field that changes, named as in the card's context.
+        \(tools)
 
-        Tool results are facts.\(excerpts) If a result starts with FAILED or DECLINED, say so plainly. Never say something was saved, added or opened unless a result starts with SAVED or OPENED.
+        Tool results are JSON with a "status" field — ok, committed, declined or failed — plus "text" and "structured". Treat them as facts.\(excerpts) Never say something was saved, added or opened unless the status is "committed". If it is "declined" or "failed", say so plainly.
 
         \(about)
         """

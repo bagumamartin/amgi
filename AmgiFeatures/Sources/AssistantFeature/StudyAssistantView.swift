@@ -122,7 +122,8 @@ struct AssistantChatView: View {
                                 isLatest: turn.id == engine.turns.last?.id,
                                 phase: engine.phase,
                                 mood: mood,
-                                openSource: open
+                                openSource: open,
+                                onContinue: { engine.continueTurn() }
                             )
                             .id(turn.id)
                             .frame(minHeight: turn.id == pinnedTurnID ? pinnedHeight : nil, alignment: .top)
@@ -181,6 +182,13 @@ struct AssistantChatView: View {
         }
         .sheet(item: Binding(get: { engine.pendingFix }, set: { if $0 == nil { engine.resolveFix(nil) } })) { draft in
             AssistantNoteFixReview(draft: draft) { engine.resolveFix($0) }
+                .interactiveDismissDisabled()
+                .amgiSheetSize(.form)
+        }
+        // A core proposal (a write or destructive tool's plan from the tool
+        // core) waiting on review before its commit call.
+        .sheet(item: Binding(get: { engine.pendingProposal }, set: { if $0 == nil { engine.resolveProposal(false) } })) { proposal in
+            AssistantProposalReview(proposal: proposal) { engine.resolveProposal($0) }
                 .interactiveDismissDisabled()
                 .amgiSheetSize(.form)
         }
@@ -380,6 +388,7 @@ private struct TurnView: View {
     let phase: AssistantEngine.Phase
     let mood: AssistantMood
     let openSource: (AssistantSource) -> Void
+    let onContinue: () -> Void
     @Environment(\.palette) private var palette
 
     private var isLive: Bool { isLatest && phase != .idle }
@@ -437,6 +446,20 @@ private struct TurnView: View {
                 Label("Stopped", systemImage: "stop.circle")
                     .amgiFont(.caption)
                     .foregroundStyle(palette.textTertiary)
+            }
+
+            // The step budget ran out mid-turn: offer Continue, never stop
+            // silently.
+            if turn.continueOffered, isLatest {
+                Button(action: onContinue) {
+                    Label("Continue", systemImage: "arrowtriangle.forward")
+                        .amgiFont(.caption)
+                        .foregroundStyle(palette.accent)
+                        .padding(.horizontal, AmgiSpacing.md)
+                        .padding(.vertical, AmgiSpacing.sm)
+                        .background(palette.surfaceElevated, in: Capsule())
+                }
+                .buttonStyle(.plain)
             }
 
             if !turn.sources.isEmpty {

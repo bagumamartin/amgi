@@ -9,6 +9,7 @@ public enum AutomationPreferences: Sendable {
     public static let spotlightDeckNamesKey = "automation.spotlight.deckNames"
     public static let exposeNoteTitlesKey = "automation.system.exposeNoteTitles"
     public static let foundationModelsEnabledKey = "automation.foundationModels.enabled"
+    public static let assistantFullToolTierKey = "automation.assistant.fullToolTier"
 
     public static var spotlightDeckNames: Bool {
         get { bool(forKey: spotlightDeckNamesKey, default: true) }
@@ -23,6 +24,13 @@ public enum AutomationPreferences: Sendable {
     public static var foundationModelsEnabled: Bool {
         get { bool(forKey: foundationModelsEnabledKey, default: true) }
         set { UserDefaults.standard.set(newValue, forKey: foundationModelsEnabledKey) }
+    }
+
+    /// Whether the in-app assistant runs at the `full` tool tier (destructive
+    /// tools, each behind an explicit confirmation) instead of `write`.
+    public static var assistantFullToolTier: Bool {
+        get { bool(forKey: assistantFullToolTierKey, default: false) }
+        set { UserDefaults.standard.set(newValue, forKey: assistantFullToolTierKey) }
     }
 
     private static func bool(forKey key: String, default defaultValue: Bool) -> Bool {

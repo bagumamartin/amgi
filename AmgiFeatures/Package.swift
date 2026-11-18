@@ -183,9 +183,12 @@ let package = Package(
                 .product(name: "AnkiBackend", package: "amgi"),
                 .product(name: "AnkiProtoBridge", package: "amgi"),
                 .product(name: "AnkiServices", package: "amgi"),
+                .product(name: "AnkiKit", package: "amgi"),
                 "AssistantFeature",
                 "AmgiAppCore",
+                "AmgiReviewCore",
             ],
+            resources: [.copy("Resources/tool-manifest-fixture.json")],
             swiftSettings: sharedSwiftSettings
         ),
         .target(
