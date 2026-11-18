@@ -15,6 +15,10 @@ struct SyncSettingsView: View {
     @State private var showServerSetup = false
     @State private var showDisableConfirm = false
     @State private var showLogin = false
+    @State private var showCloudSignIn = false
+    @State private var showDeleteCloudConfirm = false
+    @State private var showCloudDeleteFailed = false
+    @State private var cloudDeleteError: String?
 
     @Dependency(\.syncCoordinator) private var coordinator
     @Environment(\.palette) private var palette
@@ -54,6 +58,36 @@ struct SyncSettingsView: View {
             }
             .amgiSheetSize(.compact)
         }
+        .sheet(isPresented: $showCloudSignIn) {
+            CloudSignInSheet(isPresented: $showCloudSignIn) {
+                endpoint = KeychainHelper.loadEndpoint()
+                username = KeychainHelper.loadUsername()
+                isLoggedIn = KeychainHelper.loadHostKey() != nil
+                coordinator.cancel()
+                Task { await coordinator.startSync() }
+            }
+            .amgiSheetSize(.form)
+        }
+        .confirmationDialog(
+            "Delete Cloud Account?",
+            isPresented: $showDeleteCloudConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("Delete Account", role: .destructive) {
+                Task { await deleteCloudAccount() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Deletes your Ijuka Cloud account and its data on the server. Your local collection on this device is not deleted.")
+        }
+        .alert(
+            "Couldn't Delete Account",
+            isPresented: $showCloudDeleteFailed
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(cloudDeleteError ?? "")
+        }
         .confirmationDialog(
             "Disable Sync?",
             isPresented: $showDisableConfirm,
@@ -90,6 +124,15 @@ struct SyncSettingsView: View {
 
         SettingsSectionHeader(title: "Account")
         SettingsGroup {
+            if isCloudAccount {
+                SettingsValueRow(
+                    title: "Account Type",
+                    value: SyncAccountOption.ijukaCloud.title,
+                    systemImage: "cloud",
+                    tone: .accent
+                )
+                SettingsSeparator()
+            }
             SettingsValueRow(
                 title: "Username",
                 value: username ?? "Not signed in",
@@ -135,6 +178,17 @@ struct SyncSettingsView: View {
                 Task { await logout() }
             }
             .disabled(!isLoggedIn)
+            if isCloudAccount {
+                SettingsSeparator()
+                SettingsButtonRow(
+                    title: "Delete Cloud Account",
+                    systemImage: "trash",
+                    tone: .danger,
+                    isDestructive: true
+                ) {
+                    showDeleteCloudConfirm = true
+                }
+            }
         }
 
         SettingsGroup {
@@ -170,9 +224,29 @@ struct SyncSettingsView: View {
             ) {
                 showServerSetup = true
             }
+            // Third account type, offered only while the cloud flag is on;
+            // with the flag off this row does not exist and the section is
+            // byte-for-byte what it was before.
+            if SyncAccountOption.available.contains(.ijukaCloud) {
+                SettingsSeparator()
+                SettingsButtonRow(
+                    title: SyncAccountOption.ijukaCloud.title,
+                    systemImage: "cloud",
+                    tone: .accent
+                ) {
+                    showCloudSignIn = true
+                }
+            }
         }
         .padding(.top, AmgiSpacing.lg)
         SettingsFootnote("Amgi works fully offline. Add a server only if you want to sync with a hosted or self-hosted sync server.")
+    }
+
+    /// True when the active profile's sync account is an Ijuka Cloud
+    /// account (flag on and a cloud record present). All cloud rows are
+    /// gated on this plus `CloudAccounts.isEnabled`.
+    private var isCloudAccount: Bool {
+        CloudAccounts.isEnabled && CloudAccountStore.current() != nil
     }
 }
 
@@ -180,6 +254,7 @@ private extension SyncSettingsView {
     func logout() async {
         await coordinator.cancelAndWait()
         await coordinator.signOut()
+        forgetCloudAccount()
         username = nil
         isLoggedIn = false
     }
@@ -187,7 +262,33 @@ private extension SyncSettingsView {
     func disableSync() async {
         await coordinator.cancelAndWait()
         await coordinator.signOut()
+        forgetCloudAccount()
         $syncMode.withLock { $0 = .local }
+        endpoint = nil
+        username = nil
+        isLoggedIn = false
+    }
+
+    /// Deletes the Ijuka Cloud account (guideline 5.1.1(v)): the server
+    /// is asked first and the local account is removed only after it
+    /// confirms — the same removal `signOut()` performs for any sync
+    /// account. The local collection is never touched.
+    func deleteCloudAccount() async {
+        guard CloudAccounts.isEnabled, let record = CloudAccountStore.current() else { return }
+        let api = CloudAccountAPI(serverBaseURL: record.serverBaseURL)
+        do {
+            try await api.deleteAccount(
+                sessionToken: KeychainHelper.loadCloudSessionToken() ?? "",
+                deleteURL: nil
+            )
+        } catch {
+            cloudDeleteError = error.localizedDescription
+            showCloudDeleteFailed = true
+            return
+        }
+        await coordinator.cancelAndWait()
+        await coordinator.signOut()
+        removeCloudAccountLocally()
         endpoint = nil
         username = nil
         isLoggedIn = false
@@ -261,6 +362,7 @@ private extension ServerSetupView {
             endpointError = nil
             $syncMode.withLock { $0 = .custom }
             KeychainHelper.deleteHostKey()  // force re-auth on next sync
+            forgetCloudAccount()
             onSave()
             dismiss()
         } catch {

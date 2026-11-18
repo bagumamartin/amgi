@@ -21,6 +21,7 @@ public enum KeychainHelper: Sendable {
     private static let usernameAccount = "sync-username"
     private static let endpointAccount = "sync-endpoint"
     private static let currentEndpointAccount = "sync-current-endpoint"
+    private static let cloudSessionTokenAccount = "cloud-session-token"
     private static let defaultProfileID = ProfileScope.defaultID
 
     /// `swift test` on macOS runs the Swift Testing helper without an app
@@ -49,7 +50,7 @@ public enum KeychainHelper: Sendable {
     /// because the caller that needs this — removing a profile — is by
     /// definition not operating on the selected profile.
     public static func deleteAll(forProfile profileID: String) {
-        for base in [hostKeyAccount, usernameAccount, endpointAccount, currentEndpointAccount] {
+        for base in [hostKeyAccount, usernameAccount, endpointAccount, currentEndpointAccount, cloudSessionTokenAccount] {
             for serviceName in [service] + legacyServices {
                 deleteRaw(account: "\(base)__\(profileID)", service: serviceName)
             }
@@ -120,6 +121,24 @@ public enum KeychainHelper: Sendable {
 
     public static func deleteCurrentEndpoint() {
         delete(account: currentEndpointAccount)
+    }
+
+    // MARK: - Cloud Session Token
+    //
+    // Bearer token for the Ijuka Cloud account API (account deletion).
+    // Issued by the server at web-login token exchange; stored through
+    // the same per-profile keychain path as every other sync secret.
+
+    public static func saveCloudSessionToken(_ token: String) throws {
+        try save(account: cloudSessionTokenAccount, value: token)
+    }
+
+    public static func loadCloudSessionToken() -> String? {
+        load(account: cloudSessionTokenAccount)
+    }
+
+    public static func deleteCloudSessionToken() {
+        delete(account: cloudSessionTokenAccount)
     }
 
     // MARK: - Internal

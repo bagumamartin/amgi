@@ -663,6 +663,18 @@ let response: Anki_Decks_DeckTreeNode = try backend.invoke(
 - `@DependencyClient` files need `public import Dependencies`
 - SwiftProtobuf methods (serializedData, init(serializedBytes:)) need `import SwiftProtobuf`
 
+## Cloud account client contract (planned — Phase 5 "Server v1: sync", app side only)
+
+ijuka-server does not exist yet; this is the planned client contract the app already speaks, all behind `CloudAccounts.isEnabled` (`AmgiAppCore/CloudAccounts.swift`, default **false**, DEBUG-only override via the `amgi.debug.cloudAccounts.enabled` UserDefaults key or the `-amgi-cloud-accounts` launch argument). With the flag off there are no cloud rows, strings, or network calls anywhere. The full contract also lives in the doc comment of `AmgiFeatures/Sources/SyncFeature/CloudAccountAPI.swift`.
+
+- Base: user-entered server address (prefilled from `CloudAccountAPI.officialServerBaseURL`, nil today so the field is required), normalized `https://` via `SyncEndpoint.normalized`.
+- `GET {base}/.well-known/ijuka-cloud` → `{name, sync_url, login_url, delete_account_url}` (login_url absolute or server-relative).
+- Web login at `login_url` in an `ASWebAuthenticationSession`, callback scheme `ijuka-cloud` (caught by the session itself, so the app registers no URL scheme); the server redirects to `ijuka-cloud://auth?code=…`.
+- `POST {base}/api/app/token` with `{code}` → `{sync_url, sync_key, account_id, email, session_token}`; non-2xx = failure.
+- A successful exchange is stored through the existing custom-server path (`KeychainHelper` endpoint/host-key/username + `syncMode = .custom`), so sync code is unchanged; the session token and account metadata go to `KeychainHelper.saveCloudSessionToken` / `CloudAccountStore` (per-profile).
+- `DELETE {base}/api/account` (or the discovery's `delete_account_url`) with `Authorization: Bearer <session_token>`; the app removes the local account only after a 2xx, via the same removal as sign-out, and never deletes the local collection (guideline 5.1.1(v)).
+- Store policy for the server's web login: Sign in with Apple must be the first option (guideline 4.8) — the app only opens `login_url`.
+
 ## Known Issues & Workarounds
 
 - **DeckTree with counts fails on fresh sync**: Use `now=0` to skip counts, fetch per-deck separately
