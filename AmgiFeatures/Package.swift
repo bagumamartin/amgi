@@ -143,8 +143,15 @@ let package = Package(
             dependencies: [
                 "AmgiAppCore",
                 "AmgiAppShared",
+                "AmgiReviewCore",
+                .product(name: "AmgiCardWeb", package: "amgi"),
                 .product(name: "AnkiKit", package: "amgi"),
                 .product(name: "AnkiClients", package: "amgi"),
+                .product(name: "AnkiServices", package: "amgi"),
+                // Snippet views (Siri result cards) are styled with the
+                // shared theme like every other SwiftUI surface.
+                .product(name: "AmgiTheme", package: "AmgiUI"),
+                .product(name: "AmgiUI", package: "AmgiUI"),
                 .product(name: "Dependencies", package: "swift-dependencies"),
             ],
             swiftSettings: sharedSwiftSettings
@@ -155,6 +162,7 @@ let package = Package(
                 "AppIntentsFeature",
                 "AmgiAppCore",
                 "AmgiAppShared",
+                .product(name: "AnkiKit", package: "amgi"),
             ],
             swiftSettings: sharedSwiftSettings
         ),

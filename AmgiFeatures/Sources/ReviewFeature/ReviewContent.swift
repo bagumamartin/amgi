@@ -5,6 +5,7 @@ import AmgiUI
 import AmgiAppCore
 import AmgiAppShared
 import AnkiClients
+import AppIntents
 import AnkiKit
 import Dependencies
 import BrowseFeature
@@ -87,6 +88,10 @@ struct ReviewContent: View {
             }
             .frame(maxWidth: ReviewLayoutMetrics.contentMaxWidth)
             .frame(maxWidth: .infinity)
+            // Publishes the current card's note as the on-screen entity so
+            // Siri / Apple Intelligence can act on what is on screen. Nil
+            // (no annotation) while note titles are not exposed.
+            .appEntityIdentifierIfAvailable(noteEntityIdentifier(for: session.currentNote))
             // The review chrome (progress strip, card well, answer-button
             // region) sits on the same background as the navigation bar
             // above it. When auto-matching that's the card's own chrome

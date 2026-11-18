@@ -107,7 +107,10 @@ public enum AmgiRoot {
             // refresh and one debounced collection sync.
             $0.collectionStore.onCollectionChange = { origin in
                 if origin != .refresh {
-                    Task { await SystemSpotlightIndexer.shared.scheduleDeckRefresh() }
+                    Task {
+                        await SystemSpotlightIndexer.shared.scheduleDeckRefresh()
+                        await SystemSpotlightIndexer.shared.scheduleNoteRefresh()
+                    }
                 }
                 let reason: String
                 switch origin {
@@ -137,7 +140,10 @@ public enum AmgiRoot {
             error: openError
         )
         if openError == nil {
-            Task { await SystemSpotlightIndexer.shared.scheduleDeckRefresh() }
+            Task {
+                await SystemSpotlightIndexer.shared.scheduleDeckRefresh()
+                await SystemSpotlightIndexer.shared.scheduleNoteRefresh()
+            }
         }
 
         #if os(macOS)

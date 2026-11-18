@@ -253,7 +253,7 @@ extension DeckEntity.DeckQuery: IndexedEntityQuery {
 
 // MARK: - Note
 
-public struct NoteEntity: AppEntity, Hashable, Sendable, Identifiable, Transferable {
+public struct NoteEntity: IndexedEntity, Hashable, Sendable, Identifiable, Transferable {
     public static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Note")
     public static let defaultQuery = NoteQuery()
 
@@ -261,6 +261,10 @@ public struct NoteEntity: AppEntity, Hashable, Sendable, Identifiable, Transfera
     public let title: String
     public let profileID: String
     public let profileName: String
+    /// Note body used only for the Spotlight attribute set, and only when the
+    /// user opted into content exposure. Never set on system-facing surfaces
+    /// unless `AutomationPreferences.exposesNoteContent` is on.
+    public let content: String?
     /// Snapshot of the privacy-safe value used by Transferable. It is stored
     /// rather than computed so App Intents metadata can represent the export
     /// without reading mutable UserDefaults during metadata extraction.
@@ -281,11 +285,18 @@ public struct NoteEntity: AppEntity, Hashable, Sendable, Identifiable, Transfera
         )
     }
 
-    public init(id: String, title: String, profileID: String, profileName: String) {
+    public init(
+        id: String,
+        title: String,
+        profileID: String,
+        profileName: String,
+        content: String? = nil
+    ) {
         self.id = id
         self.title = title
         self.profileID = profileID
         self.profileName = profileName
+        self.content = content
         self.transferText = AutomationPreferences.exposesNoteTitles ? title : "Private note"
     }
 
@@ -294,8 +305,22 @@ public struct NoteEntity: AppEntity, Hashable, Sendable, Identifiable, Transfera
             id: id,
             title: systemDisplayTitle,
             profileID: profileID,
-            profileName: profileName
+            profileName: profileName,
+            content: AutomationPreferences.exposesNoteContent ? content : nil
         )
+    }
+
+    /// Spotlight attribute set. The title is the privacy-gated system title;
+    /// the body only ever lands in the index when the user opted into note
+    /// content exposure.
+    public var attributeSet: CSSearchableItemAttributeSet {
+        let attributes = CSSearchableItemAttributeSet(contentType: UTType.content)
+        attributes.title = systemDisplayTitle
+        if AutomationPreferences.exposesNoteContent, let content, !content.isEmpty {
+            attributes.contentDescription = content
+        }
+        attributes.keywords = ["flashcards", "note", profileName]
+        return attributes
     }
 
     public init?(context: ProfileContext, note: NoteRecord) {
@@ -305,7 +330,8 @@ public struct NoteEntity: AppEntity, Hashable, Sendable, Identifiable, Transfera
             id: ScopedEntityIdentifier.make(profileID: context.id, kind: .note, localID: note.id.rawValue),
             title: title,
             profileID: context.id,
-            profileName: context.displayName
+            profileName: context.displayName,
+            content: CardText.plainText(note.flds)
         )
     }
 
@@ -357,6 +383,25 @@ public struct NoteEntity: AppEntity, Hashable, Sendable, Identifiable, Transfera
         return result
     }
 
+    /// Entities for the proactive Spotlight indexer. Empty when note titles
+    /// are not exposed — the indexer treats that as "index nothing and delete
+    /// prior entries".
+    @MainActor
+    public static func indexableEntities(limit: Int = 200) async throws -> [NoteEntity] {
+        guard AutomationPreferences.exposesNoteTitles else { return [] }
+        let context = AccountStore.shared.selectedContext
+        @Dependency(\.noteClient) var client
+        // The most recently edited notes: a bounded, useful slice rather
+        // than an arbitrary one from a collection that may hold thousands.
+        let records = try await client.search("edited:30", max(1, limit))
+        guard AccountStore.shared.selectedContext == context else {
+            throw AutomationEntityError.profileChanged
+        }
+        return records.prefix(max(1, limit)).compactMap {
+            NoteEntity(context: context, note: $0)?.systemSafeEntity()
+        }
+    }
+
     public struct NoteQuery: EntityStringQuery {
         public init() {}
 
@@ -373,6 +418,60 @@ public struct NoteEntity: AppEntity, Hashable, Sendable, Identifiable, Transfera
             []
         }
     }
+}
+
+@available(iOS 27.0, macOS 27.0, *)
+extension NoteEntity.NoteQuery: IndexedEntityQuery {
+    /// Spotlight may ask the app to repair individual records after a
+    /// journaled batch. Keep the same named index used by the proactive
+    /// indexer so the repair cannot create a second searchable store.
+    public func reindexEntities(
+        for identifiers: [String],
+        indexDescription: CSSearchableIndexDescription
+    ) async throws {
+        _ = indexDescription
+        let searchableIndex = CSSearchableIndex(name: SystemSpotlightIndexer.defaultIndexName)
+        guard AutomationPreferences.exposesNoteTitles else {
+            try await searchableIndex.deleteAppEntities(identifiedBy: identifiers, ofType: NoteEntity.self)
+            return
+        }
+        let requested = Set(identifiers)
+        let entities = try await NoteEntity.currentEntities(for: identifiers)
+            .filter { requested.contains($0.id) }
+        let currentIDs = Set(entities.map(\.id))
+        let staleIDs = requested.subtracting(currentIDs)
+        if !staleIDs.isEmpty {
+            try await searchableIndex.deleteAppEntities(
+                identifiedBy: Array(staleIDs),
+                ofType: NoteEntity.self
+            )
+        }
+        guard !entities.isEmpty else { return }
+        try await searchableIndex.indexAppEntities(entities)
+    }
+
+    public func reindexAllEntities(
+        indexDescription: CSSearchableIndexDescription
+    ) async throws {
+        _ = indexDescription
+        let searchableIndex = CSSearchableIndex(name: SystemSpotlightIndexer.defaultIndexName)
+        try await searchableIndex.deleteAppEntities(ofType: NoteEntity.self)
+        guard AutomationPreferences.exposesNoteTitles else { return }
+        let entities = try await NoteEntity.indexableEntities()
+        guard !entities.isEmpty else { return }
+        try await searchableIndex.indexAppEntities(entities)
+    }
+}
+
+/// On-screen entity annotation for a note, honoring the note-title privacy
+/// opt-in: nil when titles are not exposed, so system surfaces never see the
+/// note at all.
+@MainActor
+public func noteEntityIdentifier(for note: NoteRecord?) -> EntityIdentifier? {
+    guard AutomationPreferences.exposesNoteTitles, let note else { return nil }
+    let context = AccountStore.shared.selectedContext
+    guard let entity = NoteEntity(context: context, note: note) else { return nil }
+    return EntityIdentifier(for: entity)
 }
 
 // MARK: - Notetype

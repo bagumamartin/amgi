@@ -282,6 +282,7 @@ public final class ReviewSession {
                 sessionID: sessionID,
                 profile: profile
             )
+            ActiveReviewSessionRegistry.shared.register(self)
             hasWaitedForLease = false
             return true
         } catch ReviewSessionLeaseError.alreadyActive where !hasWaitedForLease {
@@ -371,6 +372,7 @@ public final class ReviewSession {
         self.activityLease = nil
         liveCounts.clear(sessionID: sessionID)
         ReviewSessionContext.shared.clear(ownerID: sessionID)
+        ActiveReviewSessionRegistry.shared.unregister(sessionID: sessionID)
     }
 
     /// Ends the review's ownership of all process-wide review state. This is
@@ -387,6 +389,10 @@ public final class ReviewSession {
         // Owner-aware cleanup prevents a rejected review window from clearing
         // the context/lease of the session that actually owns the scheduler.
         ReviewSessionContext.shared.clear(ownerID: sessionID)
+        // deinit is nonisolated; the registry is main-actor — hop over.
+        // Capture the value, not self: the closure outlives deinit.
+        let dyingSessionID = sessionID
+        Task { @MainActor in ActiveReviewSessionRegistry.shared.unregister(sessionID: dyingSessionID) }
         let lease = activityLease
         if let orig = originalLearnAheadSecs.withLock({ $0 }) {
             let profile = self.profile

@@ -36,7 +36,7 @@ public struct DueCountIntent: AppIntent {
     public static var supportedModes: IntentModes { .background }
 
     @MainActor
-    public func perform() async throws -> some IntentResult & ReturnsValue<Int> & ProvidesDialog {
+    public func perform() async throws -> some IntentResult & ReturnsValue<Int> & ProvidesDialog & ShowsSnippetIntent {
         let profile = AccountStore.shared.selectedContext
         let dependencies = IntentDependencies()
         let deckClient = dependencies.deckClient
@@ -64,7 +64,17 @@ public struct DueCountIntent: AppIntent {
         }
 
         try requireUnchangedProfile(profile)
-        return .result(value: counts.total, dialog: dialog)
+        return .result(
+            value: counts.total,
+            dialog: dialog,
+            snippetIntent: DueCountSnippetIntent(
+                due: counts.total,
+                newCount: counts.newCount,
+                learnCount: counts.learnCount,
+                reviewCount: counts.reviewCount,
+                deckName: deck?.name
+            )
+        )
     }
 }
 
@@ -181,6 +191,7 @@ public struct AddNoteIntent: AppIntent {
         Task {
             await WidgetRefreshCoordinator.shared.refreshNow()
             await SystemSpotlightIndexer.shared.scheduleDeckRefresh()
+            await SystemSpotlightIndexer.shared.scheduleNoteRefresh()
         }
 
         let noteClient = dependencies.noteClient

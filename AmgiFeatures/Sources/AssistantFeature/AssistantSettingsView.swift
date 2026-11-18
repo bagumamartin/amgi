@@ -10,6 +10,8 @@ public struct AssistantSettingsView: View {
 
     @AppStorage(AutomationPreferences.exposeNoteTitlesKey)
     private var exposeNoteTitles = false
+    @AppStorage(AutomationPreferences.exposeNoteContentKey)
+    private var exposeNoteContent = false
     @AppStorage(AutomationPreferences.spotlightDeckNamesKey)
     private var spotlightDeckNames = true
     @AppStorage(AutomationPreferences.assistantFullToolTierKey)
@@ -199,6 +201,23 @@ public struct AssistantSettingsView: View {
                     }
                     .tint(palette.accent)
                     .padding(AmgiSpacing.lg)
+                    .onChange(of: exposeNoteTitles) { _, _ in
+                        Task { await SystemSpotlightIndexer.shared.scheduleNoteRefresh() }
+                    }
+
+                    Divider().padding(.leading, 66)
+
+                    Toggle(isOn: $exposeNoteContent) {
+                        AssistantSettingsLabel(
+                            title: "Expose note content to Siri and Apple Intelligence",
+                            subtitle: "When off, Siri and Spotlight only ever see note titles (and only if titles are enabled) — never field contents. Content may be processed off-device by Apple Intelligence."
+                        )
+                    }
+                    .tint(palette.accent)
+                    .padding(AmgiSpacing.lg)
+                    .onChange(of: exposeNoteContent) { _, _ in
+                        Task { await SystemSpotlightIndexer.shared.scheduleNoteRefresh() }
+                    }
                 }
             }
         }

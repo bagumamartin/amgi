@@ -8,6 +8,7 @@ import Foundation
 public enum AutomationPreferences: Sendable {
     public static let spotlightDeckNamesKey = "automation.spotlight.deckNames"
     public static let exposeNoteTitlesKey = "automation.system.exposeNoteTitles"
+    public static let exposeNoteContentKey = "automation.system.exposeNoteContent"
     public static let foundationModelsEnabledKey = "automation.foundationModels.enabled"
     public static let assistantFullToolTierKey = "automation.assistant.fullToolTier"
 
@@ -19,6 +20,16 @@ public enum AutomationPreferences: Sendable {
     public static var exposesNoteTitles: Bool {
         get { bool(forKey: exposeNoteTitlesKey, default: false) }
         set { UserDefaults.standard.set(newValue, forKey: exposeNoteTitlesKey) }
+    }
+
+    /// Whether Siri / Apple Intelligence surfaces may carry note or card
+    /// CONTENT (field bodies, index entries with descriptions) — as opposed
+    /// to titles only, which `exposesNoteTitles` governs. Off by default;
+    /// anything that would place note content in an intent result, snippet,
+    /// Spotlight entry, or on-screen entity must check this first.
+    public static var exposesNoteContent: Bool {
+        get { bool(forKey: exposeNoteContentKey, default: false) }
+        set { UserDefaults.standard.set(newValue, forKey: exposeNoteContentKey) }
     }
 
     public static var foundationModelsEnabled: Bool {

@@ -109,6 +109,18 @@ struct IjukaShortcuts: AppShortcutsProvider {
             shortTitle: "Open Note",
             systemImageName: "note.text"
         )
+        // The provider is capped at 10 shortcuts; this is the 10th. The
+        // remaining new intents stay available in Shortcuts/Siri without a
+        // dedicated phrase.
+        AppShortcut(
+            intent: FindCardsIntent(),
+            phrases: [
+                "find cards in \(.applicationName)",
+                "find notes in \(.applicationName)",
+            ],
+            shortTitle: "Find Cards",
+            systemImageName: "magnifyingglass"
+        )
     }
 }
 

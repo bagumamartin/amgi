@@ -3,6 +3,7 @@ import SwiftUI
 import AmgiAppCore
 import AmgiAppShared
 import AmgiTheme
+import AppIntents
 import AmgiUI
 import AnkiKit
 import AnkiClients
@@ -71,6 +72,13 @@ struct DeckDetailView: View {
 
     private var shortTitle: String {
         Self.leafName(from: deck.name)
+    }
+
+    private var deckEntityIdentifier: EntityIdentifier? {
+        guard AutomationPreferences.spotlightDeckNames else { return nil }
+        let profile = AccountStore.shared.selectedContext
+        return DeckEntity(context: profile, deckID: deck.id, name: deck.name)
+            .map { EntityIdentifier(for: $0) }
     }
 
     private var draftDeckIDs: Set<Int64> {
@@ -160,6 +168,10 @@ struct DeckDetailView: View {
 
     var body: some View {
         contentWithToolbar
+            // Publishes this deck as the on-screen entity for Siri /
+            // Apple Intelligence (deck names are covered by their own
+            // Spotlight opt-in, which the entity's display honors).
+            .appEntityIdentifierIfAvailable(deckEntityIdentifier)
             .modifier(SheetCoverModifier(
                 destination: $destination,
                 onReviewDismiss: {

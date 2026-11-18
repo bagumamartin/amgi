@@ -26816,6 +26816,68 @@
         }
       }
     },
+    "Expose note content to Siri and Apple Intelligence": {
+      "comment": "Settings › AI Assistant › System Search. Toggle for letting Siri results, snippets and Spotlight entries carry note/card content (not just titles).",
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exponer el contenido de las notas a Siri y Apple Intelligence"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exposer le contenu des notes à Siri et Apple Intelligence"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jegyzetek tartalmának megjelenítése a Siri és az Apple Intelligence számára"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiện nội dung ghi chú cho Siri và Apple Intelligence"
+          }
+        }
+      }
+    },
+    "When off, Siri and Spotlight only ever see note titles (and only if titles are enabled) — never field contents. Content may be processed off-device by Apple Intelligence.": {
+      "comment": "Settings › AI Assistant › System Search. Subtitle of the note-content exposure toggle.",
+      "extractionState": "manual",
+      "generatesSymbol": false,
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si está desactivado, Siri y Spotlight solo ven los títulos de las notas (y solo si los títulos están activados), nunca el contenido de los campos. Apple Intelligence puede procesar el contenido fuera del dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si cette option est désactivée, Siri et Spotlight ne voient que les titres des notes (et seulement si les titres sont activés), jamais le contenu des champs. Apple Intelligence peut traiter le contenu hors de l'appareil."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ha ki van kapcsolva, a Siri és a Spotlight csak a jegyzetek címeit látja (és csak ha a címek engedélyezve vannak), a mezők tartalmát soha. Az Apple Intelligence a tartalmat az eszközön kívül is feldolgozhatja."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khi tắt, Siri và Spotlight chỉ thấy tiêu đề ghi chú (và chỉ khi tiêu đề được bật), không bao giờ thấy nội dung trường. Apple Intelligence có thể xử lý nội dung bên ngoài thiết bị."
+          }
+        }
+      }
+    },
     "On-device": {
       "extractionState": "manual",
       "generatesSymbol": false,

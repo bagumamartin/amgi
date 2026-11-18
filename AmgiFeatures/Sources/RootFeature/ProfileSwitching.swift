@@ -84,6 +84,7 @@ func switchProfile(to account: AmgiAccount) async {
     WidgetSnapshotStore.removeAllSnapshots()
     await WidgetRefreshCoordinator.shared.refreshNow()
     await SystemSpotlightIndexer.shared.scheduleDeckRefresh()
+    await SystemSpotlightIndexer.shared.scheduleNoteRefresh()
     syncCoordinator.endCollectionLifecycle()
     syncCoordinator.resumeAutomaticSyncIfNeeded(reason: "Profile became active")
 }
