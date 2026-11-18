@@ -1,0 +1,1842 @@
+{
+  "tools": [
+    {
+      "description": "Server identity and operating instructions for this Ijuka connection: what Ijuka is, which profile and capability tier are exposed, and when to use which tool. Call once at the start of a session.",
+      "effect": "read",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "title": "EmptyInput",
+        "type": "object"
+      },
+      "name": "ijuka",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "instructions": {
+            "description": "The server instructions (initialization hint).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "instructions"
+        ],
+        "title": "IjukaOut",
+        "type": "object"
+      },
+      "portable": true,
+      "tier": "read"
+    },
+    {
+      "description": "Explains when to use Ijuka and the recommended workflows for active-retrieval card writing, deck/note discovery, safe edits, native versus HTML rendering, cloze syntax, media, and current-card requests. Call when planning a non-trivial flashcard task or when the user's preferred card style is unclear.",
+      "effect": "read",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "title": "EmptyInput",
+        "type": "object"
+      },
+      "name": "ijuka_guide",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "guide": {
+            "description": "The full agent guide.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "guide"
+        ],
+        "title": "IjukaGuideOut",
+        "type": "object"
+      },
+      "portable": true,
+      "tier": "read"
+    },
+    {
+      "description": "Full deck hierarchy with today's due counts (new / learning / review) per deck, including subdecks. Use this to orient before any other call.",
+      "effect": "read",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "description": "Empty input schema shared by parameterless tools.",
+        "title": "EmptyIn",
+        "type": "object"
+      },
+      "name": "deck_tree",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "definitions": {
+          "DeckNodeOut": {
+            "properties": {
+              "children": {
+                "items": {
+                  "$ref": "#/definitions/DeckNodeOut"
+                },
+                "type": "array"
+              },
+              "deck_id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "learn_count": {
+                "format": "uint32",
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              },
+              "new_count": {
+                "format": "uint32",
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              "review_count": {
+                "format": "uint32",
+                "minimum": 0.0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "children",
+              "deck_id",
+              "learn_count",
+              "name",
+              "new_count",
+              "review_count"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "decks": {
+            "items": {
+              "$ref": "#/definitions/DeckNodeOut"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "decks"
+        ],
+        "title": "DeckTreeOut",
+        "type": "object"
+      },
+      "portable": true,
+      "tier": "read"
+    },
+    {
+      "description": "Reports which profile this server exposes, whether the collection is currently open, and the capability tier. (On device, the Swift adapter additionally reports the engine mode and why the collection is closed when the app holds the engine lock.)",
+      "effect": "read",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "description": "Empty input schema shared by parameterless tools.",
+        "title": "EmptyIn",
+        "type": "object"
+      },
+      "name": "collection_status",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "collection_path": {
+            "description": "Collection file path when the host knows it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "open": {
+            "type": "boolean"
+          },
+          "profile": {
+            "description": "Profile identity — app-side state; null from the Rust core.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tier": {
+            "description": "The tier this call was made with.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "open",
+          "tier"
+        ],
+        "title": "CollectionStatusOut",
+        "type": "object"
+      },
+      "portable": false,
+      "tier": "read"
+    },
+    {
+      "description": "Due counts (new/learning/review) for one deck by name or id.",
+      "effect": "read",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "deck": {
+            "description": "Deck full name (e.g. \"Default\") or numeric id.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deck"
+        ],
+        "title": "DeckCountsIn",
+        "type": "object"
+      },
+      "name": "deck_counts",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "deck_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "learn_count": {
+            "format": "uint32",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "new_count": {
+            "format": "uint32",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "review_count": {
+            "format": "uint32",
+            "minimum": 0.0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "deck_id",
+          "learn_count",
+          "name",
+          "new_count",
+          "review_count"
+        ],
+        "title": "DeckCountsOut",
+        "type": "object"
+      },
+      "portable": true,
+      "tier": "read"
+    },
+    {
+      "description": "Creates a deck by full name (parent decks are created implicitly by Anki naming).",
+      "effect": "write",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "Full deck path, e.g. \"Languages::Japanese::Vocab\".",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "CreateDeckIn",
+        "type": "object"
+      },
+      "name": "create_deck",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "deck_id": {
+            "description": "Null in the plan phase, set on commit.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "CreateDeckOut",
+        "type": "object"
+      },
+      "portable": true,
+      "tier": "write"
+    },
+    {
+      "description": "Renames a deck (full path). Cards move with it.",
+      "effect": "write",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "deck": {
+            "description": "Current full deck name or id.",
+            "type": "string"
+          },
+          "new_name": {
+            "description": "New full deck name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "deck",
+          "new_name"
+        ],
+        "title": "RenameDeckIn",
+        "type": "object"
+      },
+      "name": "rename_deck",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "deck_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "new_name": {
+            "type": "string"
+          },
+          "old_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "deck_id",
+          "new_name",
+          "old_name"
+        ],
+        "title": "RenameDeckOut",
+        "type": "object"
+      },
+      "portable": true,
+      "tier": "write"
+    },
+    {
+      "description": "Deletes a deck AND all its cards. Destructive; requires confirm=true and the full tier. A snapshot/undo checkpoint is taken first.",
+      "effect": "destructive",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "description": "Must be true.",
+            "type": "boolean"
+          },
+          "deck": {
+            "description": "Full deck name or id.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "confirm",
+          "deck"
+        ],
+        "title": "DeleteDeckIn",
+        "type": "object"
+      },
+      "name": "delete_deck",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "cards_removed": {
+            "description": "Cards removed; null in the plan phase.",
+            "format": "uint32",
+            "minimum": 0.0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "deck_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "deck_id",
+          "name"
+        ],
+        "title": "DeleteDeckOut",
+        "type": "object"
+      },
+      "portable": true,
+      "tier": "full"
+    },
+    {
+      "description": "Runs an Anki search over notes and returns matches with ids, sort field, and tags. Query syntax: standard Anki (e.g. \"tag:leech\", \"deck:Japanese is:due\", \"front:cat\"). Use returned note ids with get_note / update_note_fields.",
+      "effect": "read",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "description": "Max matches to detail (default 20, ids capped at 200).",
+            "format": "uint32",
+            "minimum": 0.0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "query": {
+            "description": "Anki search expression; empty = all notes/cards.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "SearchIn",
+        "type": "object"
+      },
+      "name": "search_notes",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "definitions": {
+          "NoteHit": {
+            "properties": {
+              "note_id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "sort_field": {
+                "type": "string"
+              },
+              "tags": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "note_id",
+              "sort_field",
+              "tags"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "notes": {
+            "items": {
+              "$ref": "#/definitions/NoteHit"
+            },
+            "type": "array"
+          },
+          "shown": {
+            "format": "uint",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "total": {
+            "format": "uint",
+            "minimum": 0.0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "notes",
+          "shown",
+          "total"
+        ],
+        "title": "SearchNotesOut",
+        "type": "object"
+      },
+      "portable": true,
+      "tier": "read"
+    },
+    {
+      "description": "Runs an Anki search over cards, returning card ids with deck and scheduling state.",
+      "effect": "read",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "description": "Max matches to detail (default 20, ids capped at 200).",
+            "format": "uint32",
+            "minimum": 0.0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "query": {
+            "description": "Anki search expression; empty = all notes/cards.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "SearchIn",
+        "type": "object"
+      },
+      "name": "search_cards",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "definitions": {
+          "CardHit": {
+            "properties": {
+              "card_id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "deck_id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "deck_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "flag": {
+                "format": "uint32",
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              "interval": {
+                "format": "uint32",
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              "lapses": {
+                "format": "uint32",
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              "reps": {
+                "format": "uint32",
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              "state": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "card_id",
+              "deck_id",
+              "flag",
+              "interval",
+              "lapses",
+              "reps",
+              "state"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "cards": {
+            "items": {
+              "$ref": "#/definitions/CardHit"
+            },
+            "type": "array"
+          },
+          "shown": {
+            "format": "uint",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "total": {
+            "format": "uint",
+            "minimum": 0.0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cards",
+          "shown",
+          "total"
+        ],
+        "title": "SearchCardsOut",
+        "type": "object"
+      },
+      "portable": true,
+      "tier": "read"
+    },
+    {
+      "description": "Fetches one note: every field by name, tags, notetype, and card count.",
+      "effect": "read",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "note_id": {
+            "description": "Note id from search_notes.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "note_id"
+        ],
+        "title": "NoteIdIn",
+        "type": "object"
+      },
+      "name": "get_note",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "definitions": {
+          "FieldValue": {
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "value"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "card_ids": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/definitions/FieldValue"
+            },
+            "type": "array"
+          },
+          "note_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "notetype_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "notetype_name": {
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "card_ids",
+          "fields",
+          "note_id",
+          "notetype_id",
+          "notetype_name",
+          "tags"
+        ],
+        "title": "GetNoteOut",
+        "type": "object"
+      },
+      "portable": true,
+      "tier": "read"
+    },
+    {
+      "description": "Fetches one card: scheduling state, deck, and its note's fields.",
+      "effect": "read",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "card_id": {
+            "description": "Card id from search_cards.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "card_id"
+        ],
+        "title": "CardIdIn",
+        "type": "object"
+      },
+      "name": "get_card",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "definitions": {
+          "FieldValue": {
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "value"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "card_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "deck_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "due": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "ease_factor": {
+            "format": "uint32",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/definitions/FieldValue"
+            },
+            "type": "array"
+          },
+          "flags": {
+            "format": "uint32",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "interval": {
+            "format": "uint32",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "lapses": {
+            "format": "uint32",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "note_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reps": {
+            "format": "uint32",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "card_id",
+          "deck_id",
+          "due",
+          "ease_factor",
+          "fields",
+          "flags",
+          "interval",
+          "lapses",
+          "note_id",
+          "reps",
+          "state"
+        ],
+        "title": "GetCardOut",
+        "type": "object"
+      },
+      "portable": true,
+      "tier": "read"
+    },
+    {
+      "description": "Lists every notetype with exact field names and whether it is cloze. Always call before add_note; never invent a notetype or field name.",
+      "effect": "read",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "description": "Empty input schema shared by parameterless tools.",
+        "title": "EmptyIn",
+        "type": "object"
+      },
+      "name": "notetypes_list",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "definitions": {
+          "NotetypeOut": {
+            "properties": {
+              "fields": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "is_cloze": {
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "fields",
+              "id",
+              "is_cloze",
+              "name"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "notetypes": {
+            "items": {
+              "$ref": "#/definitions/NotetypeOut"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "notetypes"
+        ],
+        "title": "NotetypesListOut",
+        "type": "object"
+      },
+      "portable": true,
+      "tier": "read"
+    },
+    {
+      "description": "Adds one note, which may generate one or more scheduled cards. Inspect notetypes_list and representative target-deck notes first; preserve the user's style and write a focused active-retrieval prompt. Field names must match exactly. Prefer plain text/minimal semantic HTML; reference uploaded media as <img src=\"name.jpg\"> or [sound:name.mp3].",
+      "effect": "write",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "deck": {
+            "description": "Full deck name.",
+            "type": "string"
+          },
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Field name → content.",
+            "type": "object"
+          },
+          "notetype": {
+            "description": "Notetype name.",
+            "type": "string"
+          },
+          "tags": {
+            "description": "Optional tags.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "deck",
+          "fields",
+          "notetype"
+        ],
+        "title": "AddNoteIn",
+        "type": "object"
+      },
+      "name": "add_note",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "deck_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "deck_name": {
+            "type": "string"
+          },
+          "fields_set": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "note_id": {
+            "description": "Null in the plan phase, set on commit.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "notetype": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "deck_id",
+          "deck_name",
+          "fields_set",
+          "notetype"
+        ],
+        "title": "AddNoteOut",
+        "type": "object"
+      },
+      "portable": true,
+      "tier": "write"
+    },
+    {
+      "description": "Partially updates a note's fields — only the keys you provide are changed. Always fetch first with get_note, preserve unrelated content and formatting, and use render_card when presentation may change. The write is planned against the note's current mtime; commit fails with a conflict if the note changed since the plan.",
+      "effect": "write",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Subset of field names → new content.",
+            "type": "object"
+          },
+          "note_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "fields",
+          "note_id"
+        ],
+        "title": "UpdateNoteFieldsIn",
+        "type": "object"
+      },
+      "name": "update_note_fields",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "changed_fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "mtime_secs": {
+            "description": "Note mtime after the update; null in the plan phase.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "note_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "changed_fields",
+          "note_id"
+        ],
+        "title": "UpdateNoteFieldsOut",
+        "type": "object"
+      },
+      "portable": true,
+      "tier": "write"
+    },
+    {
+      "description": "Replaces the full tag list of a note (empty array clears tags). Planned against the note's current mtime; commit conflicts if the note changed since the plan.",
+      "effect": "write",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "note_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "tags": {
+            "description": "Complete replacement tag list.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "note_id",
+          "tags"
+        ],
+        "title": "UpdateNoteTagsIn",
+        "type": "object"
+      },
+      "name": "update_note_tags",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "note_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "note_id",
+          "tags"
+        ],
+        "title": "UpdateNoteTagsOut",
+        "type": "object"
+      },
+      "portable": true,
+      "tier": "write"
+    },
+    {
+      "description": "Adds tags to multiple notes at once (bulk leech triage etc.).",
+      "effect": "write",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "note_ids": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "note_ids",
+          "tags"
+        ],
+        "title": "NoteIdsTagsIn",
+        "type": "object"
+      },
+      "name": "add_tags",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "note_ids": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "notes_updated": {
+            "description": "Notes touched; null in the plan phase.",
+            "format": "uint32",
+            "minimum": 0.0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "note_ids",
+          "tags"
+        ],
+        "title": "TagsOut",
+        "type": "object"
+      },
+      "portable": true,
+      "tier": "write"
+    },
+    {
+      "description": "Removes tags from multiple notes.",
+      "effect": "write",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "note_ids": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "note_ids",
+          "tags"
+        ],
+        "title": "NoteIdsTagsIn",
+        "type": "object"
+      },
+      "name": "remove_tags",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "note_ids": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "notes_updated": {
+            "description": "Notes touched; null in the plan phase.",
+            "format": "uint32",
+            "minimum": 0.0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "note_ids",
+          "tags"
+        ],
+        "title": "TagsOut",
+        "type": "object"
+      },
+      "portable": true,
+      "tier": "write"
+    },
+    {
+      "description": "Sets Anki's colored flags on cards (0=none … 7). Flag 3 is the conventional marker Anki applies to leeches.",
+      "effect": "write",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "card_ids": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "flag": {
+            "description": "0–7 (0 clears).",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "card_ids",
+          "flag"
+        ],
+        "title": "SetCardFlagsIn",
+        "type": "object"
+      },
+      "name": "set_card_flags",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "card_ids": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "cards_updated": {
+            "format": "uint32",
+            "minimum": 0.0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "flag": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "card_ids",
+          "flag"
+        ],
+        "title": "SetCardFlagsOut",
+        "type": "object"
+      },
+      "portable": true,
+      "tier": "write"
+    },
+    {
+      "description": "Deletes notes and their cards. Destructive; requires confirm=true and the full tier. A snapshot/undo checkpoint is taken first.",
+      "effect": "destructive",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "description": "Must be true.",
+            "type": "boolean"
+          },
+          "note_ids": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "confirm",
+          "note_ids"
+        ],
+        "title": "DeleteNotesIn",
+        "type": "object"
+      },
+      "name": "delete_notes",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "deleted": {
+            "description": "Notes deleted (commit phase); empty in the plan phase.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "deleted"
+        ],
+        "title": "DeleteNotesOut",
+        "type": "object"
+      },
+      "portable": true,
+      "tier": "full"
+    },
+    {
+      "description": "Undoes the most recent undoable collection action (notes/deck ops). Safety net after an agent edit that went wrong. On device this covers the app's own session; a server replica can only undo its own writes.",
+      "effect": "write",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "description": "Empty input schema shared by parameterless tools.",
+        "title": "EmptyIn",
+        "type": "object"
+      },
+      "name": "undo_last_action",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "label": {
+            "description": "Label of the undone operation.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "undone": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "undone"
+        ],
+        "title": "UndoLastActionOut",
+        "type": "object"
+      },
+      "portable": false,
+      "tier": "write"
+    },
+    {
+      "description": "Returns canonical Anki template output (front HTML, back HTML, CSS). Use after field/markup/media edits. Ijuka may show compatible text cards through its native renderer instead, so this verifies HTML/template semantics rather than native typography or a screenshot.",
+      "effect": "read",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "card_id": {
+            "description": "Card id from search_cards.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "card_id"
+        ],
+        "title": "CardIdIn",
+        "type": "object"
+      },
+      "name": "render_card",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "answer_html": {
+            "type": "string"
+          },
+          "card_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "css": {
+            "type": "string"
+          },
+          "question_html": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer_html",
+          "card_id",
+          "css",
+          "question_html"
+        ],
+        "title": "RenderCardOut",
+        "type": "object"
+      },
+      "portable": true,
+      "tier": "read"
+    },
+    {
+      "description": "Collection health summary: card-state totals, today's review activity, true retention, and future due load.",
+      "effect": "read",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "search": {
+            "description": "Optional Anki search filter (default whole collection).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "title": "CollectionStatsIn",
+        "type": "object"
+      },
+      "name": "collection_stats",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "definitions": {
+          "CardCountsOut": {
+            "properties": {
+              "buried": {
+                "format": "uint32",
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              "learn": {
+                "format": "uint32",
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              "mature": {
+                "format": "uint32",
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              "new_cards": {
+                "format": "uint32",
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              "relearn": {
+                "format": "uint32",
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              "suspended": {
+                "format": "uint32",
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              "young": {
+                "format": "uint32",
+                "minimum": 0.0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "buried",
+              "learn",
+              "mature",
+              "new_cards",
+              "relearn",
+              "suspended",
+              "young"
+            ],
+            "type": "object"
+          },
+          "FutureDueOut": {
+            "properties": {
+              "daily_load": {
+                "format": "uint32",
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              "have_backlog": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "daily_load",
+              "have_backlog"
+            ],
+            "type": "object"
+          },
+          "TodayOut": {
+            "properties": {
+              "answer_millis": {
+                "format": "uint32",
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              "answers": {
+                "format": "uint32",
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              "correct": {
+                "format": "uint32",
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              "learn": {
+                "format": "uint32",
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              "relearn": {
+                "format": "uint32",
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              "review": {
+                "format": "uint32",
+                "minimum": 0.0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "answer_millis",
+              "answers",
+              "correct",
+              "learn",
+              "relearn",
+              "review"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "counts": {
+            "$ref": "#/definitions/CardCountsOut"
+          },
+          "fsrs": {
+            "type": "boolean"
+          },
+          "future_due": {
+            "$ref": "#/definitions/FutureDueOut"
+          },
+          "rollover_hour": {
+            "format": "uint32",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "today": {
+            "$ref": "#/definitions/TodayOut"
+          },
+          "true_retention_mature_today_pct": {
+            "description": "Mature true retention for today as a percentage, null when no mature reviews yet.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "counts",
+          "fsrs",
+          "future_due",
+          "rollover_hour",
+          "today"
+        ],
+        "title": "CollectionStatsOut",
+        "type": "object"
+      },
+      "portable": true,
+      "tier": "read"
+    },
+    {
+      "description": "Reads a collection-config value as raw JSON (col.conf escape hatch). Returns null when the key was never set.",
+      "effect": "read",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "description": "Existing collection config key.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "ConfigKeyIn",
+        "type": "object"
+      },
+      "name": "get_config_json",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "description": "The raw JSON value, or null when the key was never set."
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "GetConfigJsonOut",
+        "type": "object"
+      },
+      "portable": true,
+      "tier": "read"
+    },
+    {
+      "description": "Writes a collection-config value from raw JSON. For blob keys, always get the existing value first and merge — the whole blob is replaced last-writer-wins.",
+      "effect": "write",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "description": "Config key.",
+            "type": "string"
+          },
+          "value_json": {
+            "description": "Raw JSON document.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "value_json"
+        ],
+        "title": "SetConfigJsonIn",
+        "type": "object"
+      },
+      "name": "set_config_json",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "title": "SetConfigJsonOut",
+        "type": "object"
+      },
+      "portable": true,
+      "tier": "write"
+    },
+    {
+      "description": "Copies a media file from a device path into the collection's media folder. Returns the canonical filename to reference in note fields (<img src=\"…\"> / [sound:…]).",
+      "effect": "write",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "desired_name": {
+            "description": "Optional target filename.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "file_path": {
+            "description": "Absolute path of the source file (on the device).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_path"
+        ],
+        "title": "AddMediaFileIn",
+        "type": "object"
+      },
+      "name": "add_media_file",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "bytes": {
+            "format": "uint64",
+            "minimum": 0.0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "filename": {
+            "description": "Canonical filename to reference in note fields.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "title": "AddMediaFileOut",
+        "type": "object"
+      },
+      "portable": false,
+      "tier": "write"
+    },
+    {
+      "description": "Runs the media integrity check; reports missing/unused files.",
+      "effect": "read",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "description": "Empty input schema shared by parameterless tools.",
+        "title": "EmptyIn",
+        "type": "object"
+      },
+      "name": "check_media",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "have_trash": {
+            "type": "boolean"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unused": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "have_trash",
+          "missing",
+          "unused"
+        ],
+        "title": "CheckMediaOut",
+        "type": "object"
+      },
+      "portable": true,
+      "tier": "read"
+    },
+    {
+      "description": "What the user is looking at right now in the Ijuka app: the current card (id + note id), the review scope, queue position and remaining counts, whether the answer side is revealed, and every answer given this session. Requires Ijuka to be open — call this first when the user says \"this card\", \"current card\", or \"today's review\", then use get_card / get_note / render_card on the ids it returns.",
+      "effect": "read",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "description": "Empty input schema shared by parameterless tools.",
+        "title": "EmptyIn",
+        "type": "object"
+      },
+      "name": "get_review_context",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "definitions": {
+          "AnswerOut": {
+            "properties": {
+              "at_ms": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "card_id": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "rating": {
+                "format": "uint32",
+                "minimum": 0.0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "at_ms",
+              "card_id",
+              "rating"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "The review-session snapshot. The Rust core cannot fill this: the live session state (current card, queue position, answers given) exists only in the running app, which the Swift `ReviewContextTools` reads over the IPC bridge (`MCPBridge.sessionStateMethod`). The core therefore reports [`ToolError::Unavailable`]; the device adapter serves the real snapshot in phase 2. The shape below is the wire contract both sides share.",
+        "properties": {
+          "answered": {
+            "items": {
+              "$ref": "#/definitions/AnswerOut"
+            },
+            "type": "array"
+          },
+          "buried_in_scope": {
+            "format": "uint32",
+            "minimum": 0.0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "card_ordinal": {
+            "format": "uint32",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "correct": {
+            "format": "uint32",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "current_card_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "current_note_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "deck_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "is_all_decks_scope": {
+            "type": "boolean"
+          },
+          "is_answer_revealed": {
+            "type": "boolean"
+          },
+          "is_finished": {
+            "type": "boolean"
+          },
+          "queue_remaining": {
+            "format": "uint32",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "remaining_learning": {
+            "format": "uint32",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "remaining_new": {
+            "format": "uint32",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "remaining_review": {
+            "format": "uint32",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "reviewed": {
+            "format": "uint32",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "streak": {
+            "format": "uint32",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "suspended_in_scope": {
+            "format": "uint32",
+            "minimum": 0.0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "answered",
+          "card_ordinal",
+          "correct",
+          "deck_id",
+          "is_all_decks_scope",
+          "is_answer_revealed",
+          "is_finished",
+          "queue_remaining",
+          "remaining_learning",
+          "remaining_new",
+          "remaining_review",
+          "reviewed",
+          "scope",
+          "streak"
+        ],
+        "title": "ReviewContextOut",
+        "type": "object"
+      },
+      "portable": false,
+      "tier": "read"
+    }
+  ]
+}

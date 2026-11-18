@@ -19,6 +19,7 @@ mod reader_notes;
 mod review_ahead;
 mod review_times;
 mod study_ledger;
+mod tools_service;
 
 /// Amgi-specific auxiliary service. Intercepts requests before engine
 /// dispatch so we can ship features upstream has no RPC for without
@@ -28,6 +29,13 @@ mod study_ledger;
 /// ours alone, and JSON avoids regenerating the Swift proto set whenever
 /// an aux method grows a field.
 const AUX_SERVICE_ID: u32 = 200;
+
+/// The ijuka-tools service (see `tools_service.rs`). A dedicated service id
+/// rather than more methods on AUX_SERVICE_ID: the tools service has its own
+/// method space (0 = list, 1 = call) and is the Phase-1 "Rust tool core"
+/// surface. JSON wire format, rc 0 = ok / rc 1 = typed error object.
+/// Swift-facing constants: service 201, methods 0 (list) and 1 (call).
+const TOOLS_SERVICE_ID: u32 = 201;
 
 #[derive(Deserialize)]
 struct AuxFindDupesRequest {
@@ -134,6 +142,13 @@ pub unsafe extern "C" fn anki_run_method(
                 1 // aux error: response body is a UTF-8 message, not an Anki error proto
             }
         };
+    }
+
+    // The tools service: ijuka-tools list/call over the live collection.
+    if service == TOOLS_SERVICE_ID {
+        let (rc, body) = tools_service::handle(backend, method, input);
+        set_output(body, out_data, out_len);
+        return rc;
     }
 
     match backend.run_service_method(service, method, input) {

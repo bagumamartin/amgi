@@ -1,3 +1,16 @@
+# Workspace root is this crate itself: the target dir stays
+# anki-bridge-rs/target and scripts/build-xcframework.sh keeps working
+# unchanged (it builds --manifest-path of this file, i.e. just the root
+# package; ijuka-tools is pulled in as a path dependency).
+[workspace]
+resolver = "2"
+members = ["ijuka-tools"]
+# Plain `cargo test`/`cargo build` in this directory covers both the bridge
+# and the tool core. scripts/build-xcframework.sh is unaffected: it always
+# passes --manifest-path of the root package with --target/--release, and the
+# cdylib still lands at target/<triple>/release/libanki_bridge_ios.dylib.
+default-members = [".", "ijuka-tools"]
+
 [package]
 name = "anki-bridge-ios"
 version = "0.1.0"
@@ -10,6 +23,7 @@ crate-type = ["cdylib"]
 [dependencies]
 anki = { path = "../anki-upstream/rslib", features = ["rustls"] }
 anki_proto = { path = "../anki-upstream/rslib/proto" }
+ijuka-tools = { path = "ijuka-tools" }
 prost = "0.13"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
