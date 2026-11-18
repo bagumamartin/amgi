@@ -106,6 +106,12 @@ final class AssistantEngine {
 
     var title: String { activeSession?.title ?? L10n.text("New Chat") }
     let providers = AssistantProviderStore.shared
+    /// Per-provider cloud consent (App Store 5.1.2(i)); the gate below reads
+    /// it on every cloud turn, and the chat presents a sheet while a turn is
+    /// held for it.
+    @ObservationIgnored private let cloudConsent = AssistantCloudConsent.shared
+    /// The cloud provider a send is waiting on consent for, if any.
+    private(set) var pendingConsent: AssistantProvider?
     var model: AssistantModel { providers.effectiveModel }
     var availability: AssistantModelAvailability { model.provider.isCloud ? .ready : FoundationModelService.availability }
     /// Photos and PDFs need a cloud model.
@@ -170,10 +176,18 @@ final class AssistantEngine {
         let prompt = (text ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty, phase == .idle else { return }
         guard profile.isCurrent(AccountStore.shared.selectedContext) else { return }
+        let model = self.model
+        // App Store 5.1.2(i): a cloud provider gets no turn until the user
+        // has consented to sending. The chat presents the sheet for
+        // pendingConsent; the prompt stays in the draft so accepting sends it.
+        if model.provider.isCloud, !cloudConsent.hasConsent(for: model.provider) {
+            draft = prompt
+            pendingConsent = model.provider
+            return
+        }
         draft = ""
         errorMessage = nil
         reaction = nil
-        let model = self.model
         let files = model.provider.isCloud ? attachments : []
         attachments = []
         let attached = contexts
@@ -196,6 +210,18 @@ final class AssistantEngine {
         resolveReview(nil)
         resolveFix(nil)
     }
+
+    /// The consent sheet's answer. Accepting records consent for the
+    /// provider persistently and sends what was held; declining only
+    /// closes the sheet.
+    func acceptCloudConsent() {
+        guard let provider = pendingConsent else { return }
+        providers.grantCloudConsent(provider)
+        pendingConsent = nil
+        send()
+    }
+
+    func declineCloudConsent() { pendingConsent = nil }
 
     private func run(_ turn: Turn) async {
         defer {
@@ -300,6 +326,9 @@ final class AssistantEngine {
     /// Streams a reply from a cloud model, running the tools it asks for
     /// (each through the same review sheets) until it answers in prose.
     private func generateInCloud(_ turn: Turn, model: AssistantModel) async throws {
+        // Engine-path gate: a cloud turn needs the provider's recorded
+        // consent before any context is gathered or request built.
+        try cloudConsent.requireConsent(for: model.provider)
         let contexts = modelContexts
         toolbox.contexts = contexts
         toolbox.isCloud = true
@@ -389,10 +418,12 @@ final class AssistantEngine {
         let prefix = turns.first { $0.id == turnID }?.reply ?? ""
         var retriedAuth = false
         while true {
+            // Re-checked per round: consent revoked mid-chat stops the turn.
+            try cloudConsent.requireConsent(for: provider)
             let request = try conversation.request(try await providers.credential(for: provider))
             do {
                 var text = prefix
-                for try await event in AssistantCloudClient.stream(request, provider: provider) {
+                for try await event in AssistantCloudClient.stream(request, provider: provider, consent: cloudConsent) {
                     try Task.checkCancellation()
                     switch event {
                     case .text(let delta):

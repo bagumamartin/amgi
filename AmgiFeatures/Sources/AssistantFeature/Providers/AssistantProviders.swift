@@ -55,6 +55,10 @@ final class AssistantProviderStore {
     private(set) var selection: AssistantModel
     private(set) var models: [AssistantProvider: [AssistantModel]]
     private(set) var connected: Set<AssistantProvider> = []
+    /// Providers whose cloud consent is recorded (App Store 5.1.2(i)).
+    /// Mirror of ``AssistantCloudConsent`` so the UI observes changes.
+    private(set) var cloudConsents: Set<AssistantProvider> = []
+    private let cloudConsentStore = AssistantCloudConsent.shared
     private(set) var chatGPTEmail: String?
     private(set) var loading: Set<AssistantProvider> = []
     var lastError: [AssistantProvider: String] = [:]
@@ -94,6 +98,23 @@ final class AssistantProviderStore {
         if AssistantKeychain.string(Self.keyAccount(.openAI)) != nil { next.insert(.openAI) }
         if AssistantKeychain.string(Self.keyAccount(.anthropic)) != nil { next.insert(.anthropic) }
         connected = next
+        cloudConsents = Set(AssistantProvider.allCases.filter { cloudConsentStore.hasConsent(for: $0) })
+    }
+
+    // MARK: Cloud consent (App Store 5.1.2(i))
+
+    func hasCloudConsent(_ provider: AssistantProvider) -> Bool { cloudConsents.contains(provider) }
+
+    /// Records consent persistently; the engine's gate reads the same store.
+    func grantCloudConsent(_ provider: AssistantProvider) {
+        cloudConsentStore.grant(provider)
+        cloudConsents.insert(provider)
+    }
+
+    /// Resets consent for the provider; the next cloud turn asks again.
+    func revokeCloudConsent(_ provider: AssistantProvider) {
+        cloudConsentStore.revoke(provider)
+        cloudConsents.remove(provider)
     }
 
     // MARK: Connect

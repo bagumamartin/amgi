@@ -20,10 +20,13 @@ struct AssistantConnectionsPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             appleRow
+            appleConsentNote
             Divider().padding(.leading, 72)
             openAIRow
+            openAIConsentRows
             Divider().padding(.leading, 72)
             anthropicRow
+            anthropicConsentRow
         }
         .modifier(ChatGPTPlanWelcome(store: .shared))
         .sheet(item: $sheet) { sheet in
@@ -35,6 +38,41 @@ struct AssistantConnectionsPanel: View {
             }
             .amgiSheetSize(.form)
             .amgiSheetFormStyle()
+        }
+    }
+
+    // MARK: Data-sharing consent (App Store 5.1.2(i))
+
+    /// On-device needs no consent; say so where the cloud rows ask for it.
+    private var appleConsentNote: some View {
+        ConsentNote(
+            text: "Apple Intelligence runs on this device — nothing is sent anywhere, so it needs no consent.",
+            systemImage: "lock.shield"
+        )
+    }
+
+    private var openAIConsentRows: some View {
+        VStack(spacing: AmgiSpacing.xs) {
+            if store.isConnected(.chatGPT) || store.hasCloudConsent(.chatGPT) {
+                ConsentRow(provider: .chatGPT, consented: store.hasCloudConsent(.chatGPT)) {
+                    store.revokeCloudConsent(.chatGPT)
+                }
+            }
+            if store.isConnected(.openAI) || store.hasCloudConsent(.openAI) {
+                ConsentRow(provider: .openAI, consented: store.hasCloudConsent(.openAI)) {
+                    store.revokeCloudConsent(.openAI)
+                }
+            }
+        }
+    }
+
+    private var anthropicConsentRow: some View {
+        Group {
+            if store.isConnected(.anthropic) || store.hasCloudConsent(.anthropic) {
+                ConsentRow(provider: .anthropic, consented: store.hasCloudConsent(.anthropic)) {
+                    store.revokeCloudConsent(.anthropic)
+                }
+            }
         }
     }
 
@@ -161,6 +199,56 @@ private struct ConnectionButtonLabel: View {
             .frame(height: 32)
             .background(prominent ? palette.textPrimary : palette.background, in: Capsule())
             .contentShape(Capsule())
+    }
+}
+
+/// One line of consent copy under a provider row.
+private struct ConsentNote: View {
+    let text: String
+    let systemImage: String
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Label(text, systemImage: systemImage)
+            .amgiFont(.caption)
+            .foregroundStyle(palette.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.leading, 56)
+            .padding(.trailing, AmgiSpacing.lg)
+            .padding(.bottom, AmgiSpacing.md)
+    }
+}
+
+/// A provider's data-sharing consent and its Revoke, which resets it so the
+/// next cloud turn asks again (App Store 5.1.2(i)).
+private struct ConsentRow: View {
+    let provider: AssistantProvider
+    let consented: Bool
+    let onRevoke: () -> Void
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        HStack(spacing: AmgiSpacing.sm) {
+            Image(systemName: consented ? "checkmark.shield.fill" : "shield")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(consented ? palette.positive : palette.textTertiary)
+            Text(consented
+                 ? "\(provider.title) may receive your messages and attached context"
+                 : "Nothing is sent to \(provider.title) yet")
+                .amgiFont(.caption)
+                .foregroundStyle(palette.textSecondary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: AmgiSpacing.sm)
+            if consented {
+                Button("Revoke", role: .destructive, action: onRevoke)
+                    .amgiFont(.captionBold)
+                    .foregroundStyle(palette.warning)
+            }
+        }
+        .padding(.leading, 56)
+        .padding(.trailing, AmgiSpacing.lg)
+        .padding(.bottom, AmgiSpacing.md)
     }
 }
 

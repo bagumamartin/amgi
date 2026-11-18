@@ -184,6 +184,14 @@ struct AssistantChatView: View {
                 .interactiveDismissDisabled()
                 .amgiSheetSize(.form)
         }
+        // The cloud-AI consent step (5.1.2(i)): a cloud turn is held until
+        // the user allows that provider, then sent.
+        .sheet(item: Binding(get: { engine.pendingConsent }, set: { if $0 == nil { engine.declineCloudConsent() } })) { provider in
+            AssistantCloudConsentSheet(provider: provider) { allowed in
+                if allowed { engine.acceptCloudConsent() } else { engine.declineCloudConsent() }
+            }
+            .amgiSheetSize(.form)
+        }
         .alert("Rename chat", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Title", text: $newTitle)
             Button("Save") {

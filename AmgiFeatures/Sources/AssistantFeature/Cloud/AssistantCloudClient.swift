@@ -6,11 +6,16 @@ enum AssistantCloudError: LocalizedError {
     case http(Int, String?)
     case provider(code: String?, message: String)
     case interrupted
+    /// No recorded consent for this provider (App Store 5.1.2(i)); thrown
+    /// by the consent gate before any request is built or sent.
+    case consentRequired(AssistantProvider)
 
     var errorDescription: String? {
         switch self {
         case .notConnected(let provider):
             return L10n.text("\(provider.title) isn't connected. Connect it in Settings › AI Assistant.")
+        case .consentRequired(let provider):
+            return L10n.text("\(provider.title) can't receive your messages yet. Allow it once in AI Connections, then send again.")
         case .http(let status, let message):
             switch status {
             case 401: return L10n.text("The provider rejected the credentials. Reconnect it in Settings.")
@@ -219,10 +224,14 @@ struct CloudConversation: Sendable {
 
 /// Streams one round off the main actor and hands events back in order.
 enum AssistantCloudClient {
-    static func stream(_ request: URLRequest, provider: AssistantProvider) -> AsyncThrowingStream<CloudStreamEvent, any Error> {
+    /// The consent gate sits at the network layer too: without a recorded
+    /// consent for the provider the stream refuses before any request is
+    /// sent, so no caller can bypass it.
+    static func stream(_ request: URLRequest, provider: AssistantProvider, consent: AssistantCloudConsent = .shared) -> AsyncThrowingStream<CloudStreamEvent, any Error> {
         AsyncThrowingStream { continuation in
             let task = Task.detached(priority: .userInitiated) {
                 do {
+                    try consent.requireConsent(for: provider)
                     let (bytes, response) = try await URLSession.shared.bytes(for: request)
                     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                     guard status == 200 else {
