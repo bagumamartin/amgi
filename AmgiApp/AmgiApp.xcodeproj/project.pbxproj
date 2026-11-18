@@ -39,6 +39,7 @@
 		6CF26B3108E38F231B7113AC /* WatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86204AF7D14861EEF82FF7E2 /* WatchApp.swift */; };
 		71A1B053966773D1157AA618 /* WidgetFeature in Frameworks */ = {isa = PBXBuildFile; productRef = 15D6B29D8F8E89420C74F4C5 /* WidgetFeature */; };
 		78B30CF18C3971D6284FAAA0 /* AnkiRustLib in Frameworks */ = {isa = PBXBuildFile; productRef = 8CB3CF640B0825B2CE45BD23 /* AnkiRustLib */; };
+		7C46534E4D979D315641F713 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; platformFilters = (macos, ); productRef = 75AEC284582C932DDB8B4C13 /* Sparkle */; };
 		7C5435C3604F35F0FE80E319 /* ConfigMediaTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4176C8ACB2773678D5905C /* ConfigMediaTools.swift */; };
 		8037088122D7F4739E1D412A /* RootFeature in Frameworks */ = {isa = PBXBuildFile; productRef = 7FCF06FE5B51661CB6F41B7F /* RootFeature */; };
 		85730DEFCB36C5C27D16DFBB /* WatchFeature in Frameworks */ = {isa = PBXBuildFile; productRef = 704E7B1DEE3EB580AE3FDB2E /* WatchFeature */; };
@@ -70,6 +71,7 @@
 		EB88A0BE4D76D2A0F0B63FDE /* AnkiProtoBridge in Frameworks */ = {isa = PBXBuildFile; productRef = E780C2AFBBD011F875CCFBEF /* AnkiProtoBridge */; };
 		EC59F23FEFF37EC91CC81D36 /* RenderStatsTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70812766FBE1BD682DD2D3A3 /* RenderStatsTools.swift */; };
 		EDE16B38F74CDADAED69135C /* ToolSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A9A4E63D51973E133E2DE69 /* ToolSupport.swift */; };
+		FF2B75873EF1890853C3B8F0 /* MacSparkleUpdater.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AC2324A4E61AD3CD554A51D /* MacSparkleUpdater.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -148,6 +150,7 @@
 		3A1F8271A3137281CB026F7A /* AmgiModelGateTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = AmgiModelGateTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		3A9A4E63D51973E133E2DE69 /* ToolSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolSupport.swift; sourceTree = "<group>"; };
 		4885F9B8D778EF6F864BC74F /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		4AC2324A4E61AD3CD554A51D /* MacSparkleUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacSparkleUpdater.swift; sourceTree = "<group>"; };
 		53491D7CE1CAE7A63D1DA6EA /* AppRunningCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRunningCheck.swift; sourceTree = "<group>"; };
 		5C4176C8ACB2773678D5905C /* ConfigMediaTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfigMediaTools.swift; sourceTree = "<group>"; };
 		612F5122861B6DA7279BB9F1 /* DigUpReference */ = {isa = PBXFileReference; lastKnownFileType = folder; name = DigUpReference; path = ../AmgiEmbeddings/Tests/AmgiEmbeddingsTests/Fixtures/DigUpReference; sourceTree = SOURCE_ROOT; };
@@ -281,6 +284,7 @@
 				6932C86281AB9089FDCF9C6B /* AppIntentsFeature in Frameworks */,
 				71A1B053966773D1157AA618 /* WidgetFeature in Frameworks */,
 				2F6CCEA4FF8B775FCA9299DA /* WidgetKit.framework in Frameworks */,
+				7C46534E4D979D315641F713 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -417,6 +421,7 @@
 			isa = PBXGroup;
 			children = (
 				8194F942C511DFA83C0CB371 /* AmgiAppApp.swift */,
+				4AC2324A4E61AD3CD554A51D /* MacSparkleUpdater.swift */,
 				A09BD1B5C0D5FA5450230C7A /* ModelGates */,
 				F6E98429D27EAD0FEB43C4D4 /* Watch */,
 				004874923745BECF98EEBD18 /* Widgets */,
@@ -667,6 +672,7 @@
 				7FCF06FE5B51661CB6F41B7F /* RootFeature */,
 				23338B2913A5299DB9307553 /* AppIntentsFeature */,
 				15D6B29D8F8E89420C74F4C5 /* WidgetFeature */,
+				75AEC284582C932DDB8B4C13 /* Sparkle */,
 			);
 			productName = AmgiApp;
 			productReference = 2BC0FEF6657954D9945C893F /* Ijuka.app */;
@@ -835,6 +841,7 @@
 			mainGroup = F90D9C10E2CEF0656D9B04B5;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
+				27136FDE10AB9F2C6ED48860 /* XCRemoteSwiftPackageReference "Sparkle" */,
 				DF02C2B1207913F4AB4EA02C /* XCRemoteSwiftPackageReference "swift-log" */,
 				0654502C09BEED604C13D953 /* XCRemoteSwiftPackageReference "swift-navigation" */,
 				F8CFB621768CF5A192078609 /* XCRemoteSwiftPackageReference "swift-protobuf" */,
@@ -1017,6 +1024,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				BB3E89CDD647E53D949E751D /* AmgiAppApp.swift in Sources */,
+				FF2B75873EF1890853C3B8F0 /* MacSparkleUpdater.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1810,6 +1818,14 @@
 				minimumVersion = 2.0.0;
 			};
 		};
+		27136FDE10AB9F2C6ED48860 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.7.0;
+			};
+		};
 		7B720D20F213A6E6D8D5745C /* XCRemoteSwiftPackageReference "swift-sharing" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/pointfreeco/swift-sharing";
@@ -1907,6 +1923,11 @@
 		728F7B5CE0F935FF47338DD3 /* AnkiBackend */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = AnkiBackend;
+		};
+		75AEC284582C932DDB8B4C13 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 27136FDE10AB9F2C6ED48860 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
 		};
 		7FCF06FE5B51661CB6F41B7F /* RootFeature */ = {
 			isa = XCSwiftPackageProductDependency;

@@ -39,5 +39,14 @@
 	<true/>
 	<key>com.apple.security.network.server</key>
 	<true/>
+	<!-- Sparkle 2 (sandboxed app): temporary exceptions to look up the
+	     XPC services embedded in Sparkle.framework, whose Mach service
+	     names are <bundle-id>-spks (status) and <bundle-id>-spki
+	     (installer). See Sparkle's sandboxing guide. -->
+	<key>com.apple.security.temporary-exception.mach-lookup.global-name</key>
+	<array>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER)-spks</string>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER)-spki</string>
+	</array>
 </dict>
 </plist>

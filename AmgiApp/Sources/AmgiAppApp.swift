@@ -35,7 +35,24 @@ struct AnkiAppApp: App {
     #endif
 
     init() { AmgiRoot.bootstrap() }
-    var body: some Scene { AmgiRoot.scenes }
+    var body: some Scene {
+        #if os(macOS)
+        AmgiRoot.scenes.commands {
+            // Sparkle's SPUStandardUpdaterController provides the
+            // checkForUpdates: action but no menu item, so the
+            // "Check for Updates…" command is added here (Mac only —
+            // Sparkle is not linked on iOS).
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") {
+                    Task { @MainActor in MacSparkleUpdater.checkForUpdates() }
+                }
+                .keyboardShortcut("u", modifiers: .command)
+            }
+        }
+        #else
+        AmgiRoot.scenes
+        #endif
+    }
 }
 
 #if os(iOS)
@@ -92,6 +109,12 @@ private final class AmgiIOSAppDelegate: NSObject, UIApplicationDelegate {
 /// public API through a `public import`, which the feature module avoids.
 @MainActor
 private final class AmgiAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Start the Sparkle updater (feed URL, EdDSA public key and the
+        // automatic-checks flag come from Info.plist).
+        MacSparkleUpdater.start()
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
         let forwardable = urls.filter { $0.scheme == "amgi" || $0.isFileURL }
         guard !forwardable.isEmpty else { return }

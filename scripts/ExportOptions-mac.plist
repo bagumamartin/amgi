@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Self-distribution (Developer ID), NOT the Mac App Store. iOS stays
+	     on the App Store and is unaffected: this plist is only used by
+	     scripts/release-mac.sh for the AmgiAppMac archive. -->
+	<key>method</key>
+	<string>developer-id</string>
+	<key>teamID</key>
+	<string>39557WW39R</string>
+	<!-- Automatic: Xcode creates the Developer ID provisioning profiles the
+	     App Groups, iCloud and Enhanced Security entitlements need. -->
+	<key>signingStyle</key>
+	<string>automatic</string>
+	<key>stripSwiftSymbols</key>
+	<true/>
+	<key>manageAppVersionAndBuildNumber</key>
+	<false/>
+</dict>
+</plist>

@@ -566,6 +566,49 @@ iOS test suite; those failures are the flag, not the code.
 cd AmgiApp && xcodegen generate
 ```
 
+### Mac release (Developer ID + Sparkle)
+
+The Mac app is self-distributed (Developer ID), not on the Mac App Store; iOS
+stays on the App Store and is unaffected (Sparkle is linked macOS-only via
+`destinationFilters: [macOS]` on the AmgiApp package dependency in
+`AmgiApp/project.yml`, and all Sparkle code is `#if os(macOS)`).
+
+```bash
+./scripts/release-mac.sh                  # archive → sign → DMG → notarize → staple → appcast
+./scripts/release-mac.sh --skip-notarize  # everything except notarize/staple/spctl
+./scripts/release-mac.sh --reuse-archive  # keep build/release/amgi.xcarchive, start at export
+```
+
+Everything lands in `build/release/` (gitignored, wiped each run): the
+xcarchive, the exported `Ijuka.app`, `Ijuka-<version>.dmg`, and
+`releases/appcast.xml` signed by Sparkle's `generate_appcast` with the EdDSA
+private key from the login keychain. The script verifies
+`codesign --deep --strict` and the hardened-runtime flag on every nested
+binary (app, `AnkiRustLib.framework`, Sparkle's XPC services, `ijuka-mcp`,
+the widget appex) before packaging. Version comes from
+MARKETING_VERSION/CURRENT_PROJECT_VERSION of the exported app.
+
+One-time owner steps:
+
+- Sign in to Xcode → Settings → Accounts with the team's Apple ID. Export
+  uses automatic signing with `-allowProvisioningUpdates`, so Xcode creates
+  the Developer ID provisioning profiles that App Groups, iCloud and
+  Enhanced Security need; without an account it fails with "No Accounts".
+
+- `xcrun notarytool store-credentials ijuka-notary` — stores the Apple ID
+  notarization credentials under the keychain profile the script uses
+  (`NOTARY_PROFILE` env overrides the default `ijuka-notary`).
+- Sparkle EdDSA key: run `generate_keys` from a Sparkle release tarball once;
+  it stores the **private** key in the login keychain only. The repo carries
+  only the public key (`SUPublicEDKey` in `AmgiApp/Info.plist`). Never commit
+  the private key.
+
+Publishing: create a GitHub release on github.com/bagumamartin/amgi and
+upload the DMG and `appcast.xml` as release assets. The feed URL in
+`AmgiApp/Info.plist` (`SUFeedURL`,
+`https://github.com/bagumamartin/amgi/releases/latest/download/appcast.xml`)
+then serves the appcast, and the Mac app updates itself through Sparkle.
+
 The root and sibling SPM packages support macOS, but the app target still needs an
 Xcode destination build because it composes UIKit/AppKit, widgets, extensions,
 and signing. Use the `AmgiApp` scheme for iOS/iPadOS and `AmgiAppMac` for macOS.

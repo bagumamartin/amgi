@@ -163,6 +163,14 @@
 			<string>Any</string>
 		</dict>
 	</dict>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUEnableInstallerLauncherService</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/bagumamartin/amgi/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>oulgz4eNuzBYAFQ+tIWjWVFPT5DPyfKHGbbM67oVIFg=</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>Fonts/SarasaMonoK-Regular.ttf</string>

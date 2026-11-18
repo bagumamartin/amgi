@@ -141,6 +141,12 @@ packages:
   swift-protobuf:
     url: https://github.com/apple/swift-protobuf.git
     from: 1.28.0
+  # Sparkle 2 self-updater. Consumed only by the AmgiApp target with a
+  # macOS destination filter (see the dependency below), so iOS builds
+  # never link it.
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle.git
+    from: "2.7.0"
 schemes:
   AmgiApp:
     build:
@@ -237,6 +243,12 @@ targets:
       - target: IjukaMCPHelper
         embed: false
         link: false
+        destinationFilters: [macOS]
+      # Sparkle 2 (macOS-only self-distribution). destinationFilters keeps
+      # the framework out of iOS builds; AmgiAppMac links and embeds it,
+      # including its XPC services, automatically as a dynamic SPM product.
+      - package: Sparkle
+        product: Sparkle
         destinationFilters: [macOS]
     postBuildScripts:
       # Embed the MCP helper into Contents/Helpers. Declared input/output

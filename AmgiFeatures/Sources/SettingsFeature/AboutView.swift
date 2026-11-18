@@ -2,6 +2,14 @@ import SwiftUI
 import AmgiUI
 import AmgiTheme
 
+#if os(macOS)
+extension Notification.Name {
+    /// Keep in sync with `MacSparkleUpdater.checkForUpdatesNotification` in
+    /// AmgiApp/Sources/MacSparkleUpdater.swift.
+    static let amgiCheckForUpdates = Notification.Name("amgi.mac.sparkle.checkForUpdates")
+}
+#endif
+
 struct AboutView: View {
     private var appVersion: String {
         let bundle = Bundle.main
@@ -12,6 +20,30 @@ struct AboutView: View {
 
     var body: some View {
         SettingsPage {
+            #if os(macOS)
+            // Sparkle self-updater (Mac-only distribution; iOS ships through
+            // the App Store). The button posts a notification that the app
+            // target's MacSparkleUpdater observes — SettingsFeature does not
+            // link Sparkle, so the two sides only share this name.
+            SettingsSectionHeader(title: "Updates")
+            SettingsGroup {
+                SettingsButtonRow(
+                    title: "Check for Updates…",
+                    systemImage: "arrow.down.circle",
+                    tone: .accent
+                ) {
+                    NotificationCenter.default.post(name: .amgiCheckForUpdates, object: nil)
+                }
+                SettingsSeparator()
+                SettingsValueRow(
+                    title: "Automatic updates",
+                    value: "On",
+                    systemImage: "checkmark.circle",
+                    tone: .review
+                )
+            }
+            #endif
+
             SettingsSectionHeader(title: "Ijuka")
             SettingsGroup {
                 SettingsValueRow(

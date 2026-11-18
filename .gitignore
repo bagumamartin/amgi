@@ -7,6 +7,9 @@
 AmgiApp/memory/
 DerivedData/
 build/
+# Mac release pipeline outputs (scripts/release-mac.sh): archives, exports,
+# DMGs, Sparkle appcast + CLI cache. Overwritten each run; keep none of it.
+build/release/
 AnkiRust.xcframework/
 AnkiRustLib.xcframework/
 anki-bridge-rs/target/
