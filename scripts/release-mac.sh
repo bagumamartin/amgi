@@ -216,7 +216,8 @@ find_sparkle_cli() {
     local ver
     ver="$(sparkle_version)"
     [ -n "$ver" ] || die "could not determine the resolved Sparkle version from $DD"
-    log "fetching Sparkle $ver CLI tools (generate_appcast) into $SPARKLE_CLI_CACHE"
+    # stderr: stdout of this function is the path the caller captures.
+    log "fetching Sparkle $ver CLI tools (generate_appcast) into $SPARKLE_CLI_CACHE" >&2
     local tarball="$RELEASE_DIR/Sparkle-${ver}.tar.xz"
     curl -fsSL "https://github.com/sparkle-project/Sparkle/releases/download/${ver}/Sparkle-${ver}.tar.xz" -o "$tarball" \
         || die "download of Sparkle ${ver} CLI tools failed"
