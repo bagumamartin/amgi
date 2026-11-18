@@ -17,8 +17,10 @@ public enum MCPAgentServerBootstrap {
 
     /// A normal user launch (Finder/Dock/`open`) while a background instance
     /// is running promotes it: regular activation policy, window shown.
+    /// Returns true when it promoted, so the caller skips the default reopen,
+    /// which would open a second window next to the one shown here.
     @MainActor
-    public static func promoteToForegroundIfBackground() {
+    public static func promoteToForegroundIfBackground() -> Bool {
         MCPAgentServer.shared.promoteToForegroundIfBackground()
     }
 }
@@ -41,6 +43,9 @@ final class MCPAgentServer {
     private var fileWatcher: DispatchSourceFileSystemObject?
     private var notificationObservers: [NSObjectProtocol] = []
     private var idleTimer: Timer?
+    /// Set once a background launch has become a normal app; later reopens
+    /// (Dock clicks) take the default path again.
+    private var promoted = false
 
     private struct Connection {
         let fd: Int32
@@ -288,16 +293,20 @@ final class MCPAgentServer {
         }
     }
 
-    func promoteToForegroundIfBackground() {
-        guard AppLaunchMode.isMCPBackgroundLaunch else { return }
+    func promoteToForegroundIfBackground() -> Bool {
+        guard AppLaunchMode.isMCPBackgroundLaunch, !promoted else { return false }
+        promoted = true
         idleTimer?.invalidate()
         idleTimer = nil
         NSApp.setActivationPolicy(.regular)
-        for window in NSApp.windows {
+        // Only the app's titled windows: the launch hid them, and showing
+        // every NSApp window would also surface SwiftUI's internal ones.
+        for window in NSApp.windows where window.styleMask.contains(.titled) && !(window is NSPanel) {
             window.setIsVisible(true)
             window.makeKeyAndOrderFront(nil)
         }
         NSApp.activate(ignoringOtherApps: true)
+        return true
     }
 }
 #endif

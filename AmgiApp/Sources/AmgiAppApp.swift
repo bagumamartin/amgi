@@ -145,9 +145,8 @@ private final class AmgiAppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ application: NSApplication, hasVisibleWindows: Bool) -> Bool {
         // The user opened Ijuka normally (Finder, `open`, Dock) while a
         // background instance started by the MCP helper is running: become a
-        // normal app with a window.
-        MCPAgentServerBootstrap.promoteToForegroundIfBackground()
-        return true
+        // normal app with its existing window, and skip the default reopen.
+        !MCPAgentServerBootstrap.promoteToForegroundIfBackground()
     }
 
     private func hideWindows() {
