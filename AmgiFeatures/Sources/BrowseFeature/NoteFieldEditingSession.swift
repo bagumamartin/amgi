@@ -216,6 +216,9 @@ struct NoteFieldFormatChrome: ViewModifier {
             autoCloseEnabled: session.htmlAutoCloseTags,
             onToggleAutoClose: { session.setHTMLAutoClose(!session.htmlAutoCloseTags) }
         )
+        // The inset sits outside `content`, so the session environment set
+        // above never reaches it; the bar needs it to pick the iPad ribbon.
+        .environment(\.noteFieldEditingSession, session)
     }
 
     @ViewBuilder
@@ -227,6 +230,17 @@ struct NoteFieldFormatChrome: ViewModifier {
                 .keyboardShortcut("i", modifiers: .command)
             Button("Underline") { session.perform(.underline) }
                 .keyboardShortcut("u", modifiers: .command)
+            // Anki's superscript/subscript equivalents (Cmd+= / Cmd+Shift+=).
+            Button("Superscript") { session.perform(.superscript) }
+                .keyboardShortcut("=", modifiers: .command)
+            Button("Subscript") { session.perform(.subscript) }
+                .keyboardShortcut("+", modifiers: [.command, .shift])
+            Button("HTML source") { session.perform(.toggleHTMLSource) }
+                .keyboardShortcut("x", modifiers: [.command, .shift])
+            Button("Cloze") { session.perform(.cloze) }
+                .keyboardShortcut("c", modifiers: [.command, .shift])
+            Button("Cloze same number") { session.perform(.clozeSame) }
+                .keyboardShortcut("c", modifiers: [.command, .option, .shift])
         }
         .opacity(0)
         .frame(width: 0, height: 0)

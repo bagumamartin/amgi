@@ -27,10 +27,14 @@ struct AssistantConnectionsPanel: View {
         }
         .modifier(ChatGPTPlanWelcome(store: .shared))
         .sheet(item: $sheet) { sheet in
-            switch sheet {
-            case .openAI: ConnectOpenAISheet()
-            case .anthropic: APIKeySheet(provider: .anthropic)
+            Group {
+                switch sheet {
+                case .openAI: ConnectOpenAISheet()
+                case .anthropic: APIKeySheet(provider: .anthropic)
+                }
             }
+            .amgiSheetSize(.form)
+            .amgiSheetFormStyle()
         }
     }
 

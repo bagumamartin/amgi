@@ -111,6 +111,7 @@ struct ImageOcclusionWorkspaceView: View {
                     }
                 }
             }
+            .amgiSheetSize(.form)
             .presentationDetents([.medium, .large])
         }
         // The environment UndoManager isn't available at init, so hand it to
@@ -235,11 +236,12 @@ struct ImageOcclusionWorkspaceView: View {
 
     @ToolbarContentBuilder
     private var workspaceToolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
+        ToolbarItem(placement: .cancellationAction) {
             Button("Cancel") { requestDismiss() }
                 .amgiToolbarTextButton(tone: .neutral)
+                .keyboardShortcut(.cancelAction)
         }
-        ToolbarItemGroup(placement: .topBarTrailing) {
+        ToolbarItemGroup(placement: .confirmationAction) {
             Button {
                 withAnimation(AmgiMotion.quick) { showsInspector.toggle() }
             } label: {
@@ -464,6 +466,8 @@ private struct WorkspacePresentations: ViewModifier {
                 } onCancel: {
                     destination = nil
                 }
+                .amgiSheetSize(.form)
+                .amgiSheetFormStyle()
             }
             .sheet(item: $destination.fillEditor) { $draft in
                 IOFillEditorSheet(draft: $draft) { color in
@@ -475,6 +479,7 @@ private struct WorkspacePresentations: ViewModifier {
                 } onCancel: {
                     destination = nil
                 }
+                .amgiSheetSize(.compact)
             }
     }
 }
@@ -507,13 +512,15 @@ private struct IOTextEditorSheet: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { onCancel() }
                         .amgiToolbarTextButton(tone: .neutral)
+                        .keyboardShortcut(.cancelAction)
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { onSave(draft) }
                         .amgiToolbarTextButton()
+                        .keyboardShortcut(.defaultAction)
                         .disabled(!draft.isSubmittable)
                 }
             }
@@ -540,16 +547,18 @@ private struct IOFillEditorSheet: View {
             .navigationTitle("Custom")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { onCancel() }
                         .amgiToolbarTextButton(tone: .neutral)
+                        .keyboardShortcut(.cancelAction)
                 }
-                ToolbarItemGroup(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .confirmationAction) {
                     Button("Default") { onDefault() }
                         .amgiToolbarTextButton(tone: .neutral)
 
                     Button("Save") { onSave(draft.color) }
                         .amgiToolbarTextButton()
+                        .keyboardShortcut(.defaultAction)
                 }
             }
         }

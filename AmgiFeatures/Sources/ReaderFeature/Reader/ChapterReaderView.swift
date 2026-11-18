@@ -231,6 +231,7 @@ struct ChapterReaderView: View {
         }
         .sheet(isPresented: lookupSheetPresented) {
             lookupPopupContent
+                .amgiSheetSize(.form)
         }
         .popover(isPresented: lookupPopoverPresented, arrowEdge: .top) {
             lookupPopupContent

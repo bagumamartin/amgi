@@ -296,6 +296,7 @@ package struct LookupPopupView: View {
                     pendingNoteDraft = nil
                     onAddedNote?()
                 }
+                .amgiSheetSize(.large)
             }
         } else if model.result?.isPlaceholder == true {
             ContentUnavailableView {

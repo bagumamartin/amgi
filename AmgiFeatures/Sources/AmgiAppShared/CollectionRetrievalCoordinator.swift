@@ -51,10 +51,12 @@ package final class CollectionRetrievalCoordinator {
         let context = AccountStore.shared.selectedContext
         if profile?.isCurrent(context) != true {
             task?.cancel(); task = nil; jobID = nil; needsRescan = false
-            profile = context
             indexedSources = nil
             let directory = AccountStore.profileDirectory(for: AccountStore.shared.current.id)
             index = try RetrievalIndex(url: directory.appendingPathComponent("retrieval-\(context.id).sqlite"))
+            // Only once the index opened: recording the profile first left a
+            // failed open looking current, and the next call unwrapped nil.
+            profile = context
         }
         return index!
     }

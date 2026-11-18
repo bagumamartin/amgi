@@ -235,6 +235,24 @@ public struct AssistantScreenContextKey: PreferenceKey {
     }
 }
 
+/// How the scene's Ask AI + Quick Capture entry sits over the screen on top.
+/// Only Browse publishes anything but `.standard`: its preview has bottom
+/// controls and its own Add, so it takes Ask AI alone, without Quick Capture
+/// (iPad, Mac, and the iPhone screens below Browse's landing, where the tab
+/// bar and its accessory row are hidden), and none at all over the iPhone
+/// preview.
+public enum AssistantEntryPlacement: Int, Comparable, Sendable {
+    case standard, assistantOnly, hidden
+    public static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+}
+
+public struct AssistantEntryPlacementKey: PreferenceKey {
+    public static var defaultValue: AssistantEntryPlacement { .standard }
+    public static func reduce(value: inout AssistantEntryPlacement, nextValue: () -> AssistantEntryPlacement) {
+        value = max(value, nextValue())
+    }
+}
+
 public extension Array where Element == AssistantContext {
     /// Whether these describe a reader screen, which hides the global entry.
     /// A book chip with a reference is the book's detail page, not the

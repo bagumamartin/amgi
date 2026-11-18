@@ -1116,6 +1116,7 @@ struct BrowseSourceColumn: View {
                     await model.loadNotetypeChildren(force: true)
                 }
             }
+            .amgiSheetSize(.form)
         case .templates(let id, let index):
             NavigationStack {
                 TemplateEditorView(
@@ -1126,6 +1127,7 @@ struct BrowseSourceColumn: View {
                     await model.loadNotetypeChildren(force: true)
                 }
             }
+            .amgiSheetSize(.large)
         }
     }
 

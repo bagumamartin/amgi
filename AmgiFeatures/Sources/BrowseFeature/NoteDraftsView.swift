@@ -77,6 +77,7 @@ package struct NoteDraftsView: View {
                     openedAdd = nil
                     Task { await reload() }
                 }
+                .amgiSheetSize(.large)
             }
             .sheet(item: $openedEdit) { note in
                 NavigationStack {
@@ -85,6 +86,7 @@ package struct NoteDraftsView: View {
                         Task { await reload() }
                     }
                 }
+                .amgiSheetSize(.large)
             }
             .alert(
                 "Note isn’t in the collection",

@@ -75,6 +75,7 @@ struct ReaderLibraryContent: View {
                 },
                 onDismiss: { repairTarget = nil }
             )
+            .amgiSheetSize(.compact)
         }
     }
 

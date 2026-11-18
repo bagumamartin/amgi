@@ -76,9 +76,6 @@ struct ProfileIconEditorSheet: View {
                 return .ignored
             }
         }
-        #if os(macOS)
-        .presentationSizing(.fitted)
-        #endif
     }
 
     // MARK: - Sections

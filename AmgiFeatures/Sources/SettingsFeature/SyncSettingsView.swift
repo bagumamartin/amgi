@@ -43,6 +43,7 @@ struct SyncSettingsView: View {
                     coordinator.resumeAutomaticSyncIfNeeded(reason: "Sync server configured")
                 }
             }
+            .amgiSheetSize(.form)
         }
         .sheet(isPresented: $showLogin) {
             LoginSheet(isPresented: $showLogin) {
@@ -51,6 +52,7 @@ struct SyncSettingsView: View {
                 isLoggedIn = KeychainHelper.loadHostKey() != nil
                 Task { await coordinator.startSync() }
             }
+            .amgiSheetSize(.compact)
         }
         .confirmationDialog(
             "Disable Sync?",

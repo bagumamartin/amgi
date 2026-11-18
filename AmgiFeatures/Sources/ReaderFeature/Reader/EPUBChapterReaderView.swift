@@ -278,6 +278,7 @@ struct EPUBChapterReaderView: View {
             EPUBReadingStylePanel()
 #else
             ReaderStyleSheet(isPDF: false)
+                .amgiSheetSize(.compact)
 #endif
         }
         .sheet(isPresented: $contentsSheetVisible) {
@@ -285,6 +286,7 @@ struct EPUBChapterReaderView: View {
                 // Full height from the start, so rows do not move under the
                 // finger as the sheet grows from half height.
                 .presentationDetents([.large])
+                .amgiSheetSize(.form)
         }
         .sheet(isPresented: $annotationsSheetVisible) {
             ReaderAnnotationsSheet(
@@ -306,11 +308,13 @@ struct EPUBChapterReaderView: View {
                     Task { await cards.discard(draft.id) }
                 }
             )
+            .amgiSheetSize(.form)
         }
         .sheet(item: editingDraftSheet) { item in
             ReaderCardDraftSheet(draftID: item.id, session: cards, onGoTo: { anchor in
                 navigate(to: anchor)
             })
+            .amgiSheetSize(.form)
         }
         .sheet(item: $cards.openedNote) { opened in
             NoteEditingDestinationView(
@@ -318,6 +322,7 @@ struct EPUBChapterReaderView: View {
                 embedInNavigationStack: true,
                 onSave: { cards.openedNote = nil }
             )
+            .amgiSheetSize(.large)
         }
         .sensoryFeedback(.success, trigger: cards.savedCount)
         .sensoryFeedback(.impact(weight: .light), trigger: cards.clippedCount)
@@ -333,6 +338,7 @@ struct EPUBChapterReaderView: View {
                     navigate(to: hit.anchor)
                 }
             )
+            .amgiSheetSize(.form)
         }
         .alert("Go to Page", isPresented: $pageJumpVisible) {
             TextField("Page number", text: $pageJumpInput)
@@ -348,6 +354,7 @@ struct EPUBChapterReaderView: View {
         }
         .sheet(isPresented: lookupSheetPresented) {
             lookupPopupContent
+                .amgiSheetSize(.form)
         }
         .popover(isPresented: lookupPopoverPresented, arrowEdge: .top) {
             lookupPopupContent

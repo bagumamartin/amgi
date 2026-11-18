@@ -223,11 +223,13 @@ struct DeckDetailView: View {
             RenameDeckSheet(deckId: DeckID(row.id), currentName: row.fullName) {
                 renameSubdeckTarget = nil
             }
+            .amgiSheetSize(.compact)
         }
         .sheet(item: $iconSubdeckTarget) { row in
             DeckIconEditorSheet(deckId: row.id, deckName: row.name) {
                 iconSubdeckTarget = nil
             }
+            .amgiSheetSize(.form)
         }
         .alert(
             "Delete \"\(deleteSubdeckTarget?.name ?? "")\"?",
@@ -401,8 +403,10 @@ private extension DeckDetailView {
             // AddNoteModel invalidates the store on save; the generation-keyed
             // .task reloads this screen. Nothing extra to do here.
             AddNoteView(preselectedDeckId: deck.id) {}
+                .amgiSheetSize(.large)
         case .drafts:
             NoteDraftsView(deckIDs: draftDeckIDs)
+                .amgiSheetSize(.form)
         case .customStudy:
             CustomStudyView(
                 deck: deck,
@@ -415,6 +419,7 @@ private extension DeckDetailView {
                     destination = .review(session.id)
                 }
             )
+            .amgiSheetSize(.form)
         case .stats:
             NavigationStack {
                 StatsDashboardView(deck: deck, locksDeckScope: true)
@@ -424,8 +429,10 @@ private extension DeckDetailView {
                         }
                     }
             }
+            .amgiSheetSize(.large)
         case .browse:
             BrowseView(deck: deck)
+                .amgiSheetSize(.large)
         case .showDeckOptions:
             NavigationStack {
                 DeckConfigView(deckId: deck.id, deckName: deck.name) {
@@ -434,6 +441,7 @@ private extension DeckDetailView {
                     store.apply(CollectionChanges(deck: true, studyQueues: true))
                 }
             }
+            .amgiSheetSize(.large)
         }
     }
 

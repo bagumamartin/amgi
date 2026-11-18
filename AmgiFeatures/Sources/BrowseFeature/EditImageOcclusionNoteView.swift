@@ -47,12 +47,13 @@ struct EditImageOcclusionNoteView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if embedInNavigationStack {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                         .amgiToolbarTextButton(tone: .neutral)
+                        .keyboardShortcut(.cancelAction)
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
                     Task {
                         if await model.save() {
@@ -62,6 +63,7 @@ struct EditImageOcclusionNoteView: View {
                     }
                 }
                 .amgiToolbarTextButton()
+                .keyboardShortcut(.defaultAction)
                 .disabled(!model.canSave)
                 .overlay { if model.isSaving { ProgressView().scaleEffect(0.7) } }
             }
@@ -77,6 +79,7 @@ struct EditImageOcclusionNoteView: View {
                         model.masks = updatedMasks
                     }
                 }
+                .amgiSheetSize(.document)
             }
         }
         .task { await model.loadNote() }
@@ -151,6 +154,7 @@ struct EditImageOcclusionContent: View {
             }
         }
         .scrollContentBackground(.hidden)
+        .amgiSheetFormStyle()
         .background(palette.background)
     }
 }

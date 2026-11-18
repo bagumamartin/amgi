@@ -39,7 +39,7 @@ enum BrowsePreviewHTML {
         isDarkMode: Bool,
         cardOrdinal: Int32
     ) -> String {
-        let body = CardHTMLRewriter.rewrite(html)
+        let body = normalizedMathJax(CardHTMLRewriter.rewrite(html))
         let textColor = isDarkMode ? "#f5f5f5" : "#1a1a1a"
         let hrColor = isDarkMode ? "rgba(255,255,255,0.2)" : "rgba(0,0,0,0.18)"
         let compatibleCSS = themeCompatibleCardCSS(css, isDarkMode: isDarkMode)
@@ -87,6 +87,10 @@ enum BrowsePreviewHTML {
         audio { display: none; }
         .cloze { font-weight: 600; color: \(isDarkMode ? "#8fb8ff" : "#1565c0"); }
         \(compatibleCSS)
+        /* Card templates ship their own CSS, which lands after the rules
+           above and can pin an image to its authored width. Fit media to
+           the pane regardless: the preview must never overflow right. */
+        img, video, svg { max-width: 100% !important; height: auto !important; }
         html, body, body.card, .card {
             background: transparent !important;
             background-color: transparent !important;
@@ -100,8 +104,54 @@ enum BrowsePreviewHTML {
             el.play();
         }
         </script>\
+        \(mathJaxScripts(for: body))\
         </head><body class="\(bodyClass)">\(body)</body></html>
         """
+    }
+
+    /// The same bundled MathJax Review loads (config, then core), only for
+    /// cards that contain math. The config turns startup typesetting off,
+    /// so typeset once the page has loaded.
+    static func mathJaxScripts(for body: String) -> String {
+        guard body.contains(#"\("#) || body.contains(#"\["#) else { return "" }
+        return """
+        <script src="\(CardAssetPath.mathJaxConfigScriptURLString)"></script>\
+        <script src="\(CardAssetPath.mathJaxCoreScriptURLString)"></script>\
+        <script>
+        window.addEventListener('load', function () {
+            if (window.MathJax && MathJax.startup) {
+                MathJax.startup.promise.then(function () { return MathJax.typesetPromise(); });
+            }
+        });
+        </script>
+        """
+    }
+
+    private static let ankiMathJaxRegex = try? NSRegularExpression(
+        pattern: #"<anki-mathjax(?:[^>]*?block="(.*?)")?[^>]*?>([\s\S]*?)</anki-mathjax>"#,
+        options: [.caseInsensitive]
+    )
+
+    /// `<anki-mathjax>` → `\( … \)` / `\[ … \]`, as Review's
+    /// `amgiNormalizeMathJaxMarkup` does, so MathJax sees its delimiters.
+    static func normalizedMathJax(_ html: String) -> String {
+        guard html.range(of: "<anki-mathjax", options: .caseInsensitive) != nil,
+              let regex = ankiMathJaxRegex else { return html }
+        let ns = html as NSString
+        var result = ""
+        var cursor = 0
+        for match in regex.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
+            result += ns.substring(with: NSRange(location: cursor, length: match.range.location - cursor))
+            let block = match.range(at: 1).location == NSNotFound ? nil : ns.substring(with: match.range(at: 1))
+            let text = ns.substring(with: match.range(at: 2))
+                .replacingOccurrences(of: #"<br[ ]*/?>"#, with: "\n", options: [.regularExpression, .caseInsensitive])
+                .trimmingCharacters(in: .newlines)
+            let isBlock = block != nil && block != "false"
+            result += isBlock ? #"\["# + text + #"\]"# : #"\("# + text + #"\)"#
+            cursor = match.range.location + match.range.length
+        }
+        result += ns.substring(from: cursor)
+        return result
     }
 
     /// Dark mode only: rewrite exact black text / white backgrounds in

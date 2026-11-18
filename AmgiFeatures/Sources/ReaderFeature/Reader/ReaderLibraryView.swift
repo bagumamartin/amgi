@@ -214,6 +214,7 @@ package struct ReaderLibraryView: View {
                     model.startReload(searchText: searchText, sortMode: sortMode)
                 }
             }
+            .amgiSheetSize(.form)
         }
         .fileImporter(
             isPresented: $isImporting,

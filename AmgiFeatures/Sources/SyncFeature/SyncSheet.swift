@@ -86,11 +86,13 @@ struct SyncSheet: View {
             LoginSheet(isPresented: $showLogin) {
                 Task { await startSync() }
             }
+            .amgiSheetSize(.compact)
         }
         .sheet(isPresented: $showServerSetup) {
             ServerSetupSheet(isPresented: $showServerSetup) {
                 Task { await startSync() }
             }
+            .amgiSheetSize(.form)
         }
         .onChange(of: coordinator.state, initial: true) { _, state in
             syncState = SyncSheetState(state)

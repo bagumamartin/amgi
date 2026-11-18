@@ -45,6 +45,9 @@ struct RichNoteFieldEditor: View {
             session: resolvedSession,
             palette: palette
         )
+        // A grouped macOS Form never sized the NSScrollView host, which
+        // left Front/Back as label-only rows.
+        .frame(minHeight: NoteFieldLayout.minHeight)
         #endif
     }
 }
@@ -80,6 +83,10 @@ private struct NoteFieldUIKitHost: UIViewRepresentable {
         editor.textColor = .label
         editor.adjustsFontForContentSizeCategory = true
         editor.allowsEditingTextAttributes = true
+        // Suppress the system's own floating text-formatting bar (the iPad
+        // EN | B I U S chrome) so only our accessory shows; dictation is a
+        // keyboard feature and stays available.
+        editor.textFormattingConfiguration = nil
         context.coordinator.attach(textView: editor)
         context.coordinator.gutter = editor.gutter
         context.coordinator.load(htmlText, preservesSourceHTML: preservesSourceHTML)
@@ -90,7 +97,7 @@ private struct NoteFieldUIKitHost: UIViewRepresentable {
         editor.formatAccessory = accessory
         context.coordinator.accessory = accessory
         editor.accessoryEnabled = !session.hasHardwareKeyboard
-        context.coordinator.installAssistantItems()
+        context.coordinator.clearAssistantItems()
         return editor
     }
 
@@ -193,14 +200,12 @@ private struct NoteFieldUIKitHost: UIViewRepresentable {
                 session.refreshChrome()
                 return
             }
+            // Hit-test through UITextInput, never `textView.layoutManager`:
+            // touching that property drops the view to TextKit 1, which
+            // stops drawing `NSTextList` bullets for the rest of its life.
             let point = recognizer.location(in: textView)
-            let layoutManager = textView.layoutManager
-            let textContainer = textView.textContainer
-            var fraction: CGFloat = 0
-            let index = layoutManager.characterIndex(
-                for: point, in: textContainer,
-                fractionOfDistanceBetweenInsertionPoints: &fraction
-            )
+            guard let position = textView.closestPosition(to: point) else { return }
+            let index = textView.offset(from: textView.beginningOfDocument, to: position)
             selectImageIfPresent(at: index, in: textView.attributedText)
         }
 
@@ -247,11 +252,12 @@ private struct NoteFieldUIKitHost: UIViewRepresentable {
             guard let textView, isShowingHTMLSource else { return }
             let selected = textView.selectedRange
             let offset = textView.contentOffset
-            textView.undoManager?.disableUndoRegistration()
-            defer { textView.undoManager?.enableUndoRegistration() }
-            textView.textStorage.setAttributedString(
-                NoteFieldHTML.highlightSource(textView.textStorage.string, font: sourceMonoFont)
-            )
+            withUndoRegistrationDisabled(textView.undoManager) {
+                NoteFieldHTML.restyle(
+                    textView.textStorage,
+                    as: NoteFieldHTML.highlightSource(textView.textStorage.string, font: sourceMonoFont)
+                )
+            }
             textView.selectedRange = NSRange(
                 location: min(selected.location, textView.textStorage.length),
                 length: 0
@@ -267,15 +273,15 @@ private struct NoteFieldUIKitHost: UIViewRepresentable {
             guard let pair = NoteFieldHTML.matchingTagPair(
                 in: textView.textStorage.string as NSString, cursor: cursor
             ) else { return }
-            textView.undoManager?.disableUndoRegistration()
-            defer { textView.undoManager?.enableUndoRegistration() }
             #if canImport(UIKit)
             let mark = UIColor.systemYellow.withAlphaComponent(0.3)
             #else
             let mark = NSColor.systemYellow.withAlphaComponent(0.3)
             #endif
-            textView.textStorage.addAttribute(.backgroundColor, value: mark, range: pair.open)
-            textView.textStorage.addAttribute(.backgroundColor, value: mark, range: pair.close)
+            withUndoRegistrationDisabled(textView.undoManager) {
+                textView.textStorage.addAttribute(.backgroundColor, value: mark, range: pair.open)
+                textView.textStorage.addAttribute(.backgroundColor, value: mark, range: pair.close)
+            }
         }
 
         private func updateCursorStatus() {
@@ -330,11 +336,8 @@ private struct NoteFieldUIKitHost: UIViewRepresentable {
         /// dimensions, then re-encodes on commit so the tag round-trips.
         private func applyImageSize(_ width: String?) {
             guard let textView, let index = selectedImageIndex else { return }
-            let storage = NSMutableAttributedString(attributedString: textView.attributedText)
-            guard NoteFieldHTML.setImageWidth(width, in: storage, at: index) else { return }
-            textView.attributedText = storage
-            textView.selectedRange = NSRange(location: index, length: 1)
-            if let info = NoteFieldHTML.imageInfo(in: storage, at: index) {
+            NoteFieldEdit.applyImageSize(textView, target: self, width, at: index)
+            if let info = NoteFieldHTML.imageInfo(in: textView.textStorage, at: index) {
                 session.selectedImage = SelectedFieldImage(
                     filename: info.filename, widthAttr: info.width, heightAttr: info.height
                 )
@@ -358,6 +361,10 @@ private struct NoteFieldUIKitHost: UIViewRepresentable {
                 attributed = NoteFieldHTML.attributedString(from: html, font: baseFont)
             }
             textView.textStorage.setAttributedString(attributed)
+            // Reset typing attributes to the end of the loaded content so a
+            // cleared field (Add Note after a styled note) doesn't keep the
+            // previous note's inline styles active.
+            loadTypingAttributes(sourceMode: preservesSourceHTML)
             lastHTML = html
             if preservesSourceHTML {
                 updateSourceChrome()
@@ -365,6 +372,26 @@ private struct NoteFieldUIKitHost: UIViewRepresentable {
                 session.sourceCursor = nil
                 hydrateImages()
             }
+        }
+
+        private func loadTypingAttributes(sourceMode: Bool) {
+            guard let textView else { return }
+            if sourceMode {
+                textView.typingAttributes = [
+                    .font: sourceMonoFont,
+                    .foregroundColor: UIColor.label,
+                ]
+                return
+            }
+            let storage = textView.textStorage
+            guard storage.length > 0 else {
+                textView.typingAttributes = NoteFieldHTML.attributes(for: .init(), font: baseFont)
+                return
+            }
+            let end = storage.length - 1
+            let style = NoteFieldHTML.style(from: storage.attributes(at: end, effectiveRange: nil))
+            let block = NoteFieldHTML.blockStyle(in: storage, at: end)
+            textView.typingAttributes = NoteFieldHTML.attributes(for: style, font: baseFont, block: block)
         }
 
         /// Source mode never wraps (one paragraph = one gutter row, matching
@@ -449,6 +476,13 @@ private struct NoteFieldUIKitHost: UIViewRepresentable {
         var canRedo: Bool { textView?.undoManager?.canRedo ?? false }
         var currentStyle: NoteFieldHTML.Style {
             guard let textView else { return .init() }
+            let selection = textView.selectedRange
+            // A non-empty selection reports the style across the selection;
+            // a collapsed caret reports the typing attributes (which undo
+            // restores, so chrome never goes stale after undo/redo).
+            if selection.length > 0, textView.textStorage.length > 0 {
+                return NoteFieldHTML.style(forSelectionIn: textView.textStorage, range: selection)
+            }
             return NoteFieldHTML.style(from: textView.typingAttributes)
         }
 
@@ -489,46 +523,27 @@ private struct NoteFieldUIKitHost: UIViewRepresentable {
                 return true
             }
             guard text == "\n" else { return true }
-            let attributed = NSMutableAttributedString(attributedString: textView.attributedText)
-            guard let selected = NoteFieldHTML.handleReturn(on: attributed, range: range, font: baseFont) else {
-                return true
-            }
-            textView.attributedText = attributed
-            textView.selectedRange = selected
-            commit()
-            session.refreshChrome()
-            refreshAccessory()
-            return false
+            // List-aware return as one undo step; when the paragraph is not a
+            // list item the system inserts the newline itself.
+            return !NoteFieldEdit.handleReturn(textView, target: self, range: range, font: baseFont)
         }
 
         func perform(_ action: NoteFieldFormatAction) {
             guard let textView else { return }
-            if isHTMLSource {
-                switch action {
-                case .undo, .redo, .toggleHTMLSource, .dismiss, .camera, .photoLibrary, .attach, .recordAudio: break
-                default: return
-                }
-            }
+            NoteFieldEdit.perform(
+                action,
+                surface: textView,
+                target: self,
+                font: baseFont,
+                isHTMLSource: isShowingHTMLSource,
+                clozeOrdinal: { [weak self] increment in
+                    self?.session.nextClozeOrdinal(increment: increment) ?? 1
+                },
+                selectedImageIndex: selectedImageIndex,
+                forward: { [weak self] media in self?.session.perform(media) },
+                dismiss: { [weak textView] in textView?.resignFirstResponder() }
+            )
             switch action {
-            case .undo: textView.undoManager?.undo()
-            case .redo: textView.undoManager?.redo()
-            case .bold: toggle(\.bold)
-            case .italic: toggle(\.italic)
-            case .underline: toggle(\.underline)
-            case .strike: toggle(\.strike)
-            case .superscript: toggle(\.superscript)
-            case .subscript: toggle(\.subscript)
-            case .code: toggle(\.code)
-            case .math: wrapPlain(#"\("#, suffix: #"\)"#)
-            case .mathBlock: wrapPlain(#"\["#, suffix: #"\]"#)
-            case .mathLatex(let env): wrapPlain("\\begin{\(env)}\n", suffix: "\n\\end{\(env)}")
-            case .textColor(let hex): applyTextColor(hex)
-            case .highlight(let hex): applyHighlight(hex)
-            case .clear: clearFormatting()
-            case .list(let kind): toggleList(kind)
-            case .align(let alignment): applyAlignment(alignment)
-            case .indent: changeIndent(1)
-            case .outdent: changeIndent(-1)
             case .toggleHTMLSource:
                 commit()
                 if session.htmlSourceFields.contains(fieldIndex) {
@@ -538,22 +553,7 @@ private struct NoteFieldUIKitHost: UIViewRepresentable {
                 }
                 isShowingHTMLSource = isHTMLSource
                 load(htmlText, preservesSourceHTML: isHTMLSource)
-            case .cloze: wrapCloze(increment: true)
-            case .clozeSame: wrapCloze(increment: false)
-            case .camera:
-                session.perform(.camera)
-            case .photoLibrary:
-                session.perform(.photoLibrary)
-            case .attach:
-                session.perform(.attach)
-            case .recordAudio:
-                session.perform(.recordAudio)
-            case .imageSize(let width):
-                applyImageSize(width)
-            case .dismiss: textView.resignFirstResponder()
-            }
-            switch action {
-            case .toggleHTMLSource, .camera, .photoLibrary, .attach, .recordAudio: break
+            case .camera, .photoLibrary, .attach, .recordAudio: break
             default: commit()
             }
             session.refreshChrome()
@@ -562,17 +562,10 @@ private struct NoteFieldUIKitHost: UIViewRepresentable {
 
         func insertImage(filename: String) {
             guard let textView else { return }
-            let placeholder = NoteFieldHTML.imagePlaceholder(
-                filename: filename,
-                font: baseFont,
-                style: currentStyle,
-                listKind: currentListKind
-            )
-            textView.textStorage.replaceCharacters(in: textView.selectedRange, with: placeholder)
-            let cursor = textView.selectedRange.location + placeholder.length
-            textView.selectedRange = NSRange(location: cursor, length: 0)
+            NoteFieldEdit.insertImage(textView, target: self, filename: filename, font: baseFont)
             commit()
             session.refreshChrome()
+            refreshAccessory()
             hydrateImages()
         }
 
@@ -606,6 +599,9 @@ private struct NoteFieldUIKitHost: UIViewRepresentable {
             guard let image, let textView else { return }
             let framed = NoteFieldHTML.framedImage(image)
             let storage = textView.textStorage
+            // Relayout via an attribute edit, not `layoutManager` (see
+            // `handleTap`: that property would downgrade to TextKit 1).
+            storage.beginEditing()
             storage.enumerateAttribute(
                 .attachment,
                 in: NSRange(location: 0, length: storage.length)
@@ -613,45 +609,20 @@ private struct NoteFieldUIKitHost: UIViewRepresentable {
                 guard let attachment = value as? NoteFieldImageAttachment,
                       attachment.filename == filename else { return }
                 attachment.image = framed
-                textView.layoutManager.invalidateLayout(forCharacterRange: range, actualCharacterRange: nil)
-                textView.layoutManager.invalidateDisplay(forCharacterRange: range)
+                storage.edited(.editedAttributes, range: range, changeInLength: 0)
             }
+            storage.endEditing()
             textView.invalidateIntrinsicContentSize()
         }
 
-        func insertSound(filename: String) {
-            wrapPlain("[sound:\(filename)]", suffix: "")
-            commit()
-            session.refreshChrome()
-        }
-
-        func installAssistantItems() {
+        /// With a hardware keyboard the full format bar shows in the editor's
+        /// own chrome (`showsNavigationFormatBar`), so the shortcut bar keeps
+        /// only the system's input-mode and dictation items — formatting
+        /// buttons there would duplicate it.
+        func clearAssistantItems() {
             guard let textView else { return }
-            func item(_ name: String, _ action: NoteFieldFormatAction, label: String) -> UIBarButtonItem {
-                UIBarButtonItem(
-                    image: UIImage(systemName: name),
-                    primaryAction: UIAction { [weak self] _ in self?.perform(action) }
-                ).applying { $0.accessibilityLabel = label }
-            }
-            textView.inputAssistantItem.leadingBarButtonGroups = [
-                UIBarButtonItemGroup(
-                    barButtonItems: [
-                        item("bold", .bold, label: "Bold"),
-                        item("italic", .italic, label: "Italic"),
-                        item("underline", .underline, label: "Underline"),
-                    ],
-                    representativeItem: nil
-                )
-            ]
-            textView.inputAssistantItem.trailingBarButtonGroups = [
-                UIBarButtonItemGroup(
-                    barButtonItems: [
-                        item("strikethrough", .strike, label: "Strikethrough"),
-                        item("textformat", .clear, label: "Clear formatting"),
-                    ],
-                    representativeItem: nil
-                )
-            ]
+            textView.inputAssistantItem.leadingBarButtonGroups = []
+            textView.inputAssistantItem.trailingBarButtonGroups = []
         }
 
         fileprivate func refreshAccessory() {
@@ -666,160 +637,14 @@ private struct NoteFieldUIKitHost: UIViewRepresentable {
             htmlText = encoded
         }
 
-        private func toggleList(_ kind: NoteFieldHTML.ListKind) {
+        func insertSound(filename: String) {
             guard let textView else { return }
-            let attributed = NSMutableAttributedString(attributedString: textView.attributedText)
-            let selected = NoteFieldHTML.toggleListKind(
-                on: attributed,
-                range: textView.selectedRange,
-                kind: kind,
-                font: baseFont
-            )
-            textView.attributedText = attributed
-            textView.selectedRange = selected
-            let block = NoteFieldHTML.blockStyle(in: attributed, at: min(selected.location, max(0, attributed.length - 1)))
-            textView.typingAttributes = NoteFieldHTML.attributes(for: currentStyle, font: baseFont, block: block)
+            NoteFieldEdit.wrapPlain(textView, target: self, prefix: "[sound:\(filename)]", suffix: "", font: baseFont)
+            commit()
+            session.refreshChrome()
+            refreshAccessory()
         }
 
-        private func applyAlignment(_ alignment: NoteFieldHTML.Alignment) {
-            guard let textView else { return }
-            let attributed = NSMutableAttributedString(attributedString: textView.attributedText)
-            let selected = textView.selectedRange
-            NoteFieldHTML.applyAlignment(on: attributed, range: selected, alignment: alignment, font: baseFont)
-            textView.attributedText = attributed
-            textView.selectedRange = selected
-            let block = NoteFieldHTML.blockStyle(in: attributed, at: min(selected.location, max(0, attributed.length - 1)))
-            textView.typingAttributes = NoteFieldHTML.attributes(for: currentStyle, font: baseFont, block: block)
-        }
-
-        private func changeIndent(_ delta: Int) {
-            guard let textView else { return }
-            let attributed = NSMutableAttributedString(attributedString: textView.attributedText)
-            let selected = textView.selectedRange
-            NoteFieldHTML.changeIndent(on: attributed, range: selected, delta: delta, font: baseFont)
-            textView.attributedText = attributed
-            textView.selectedRange = selected
-        }
-
-        private func wrapCloze(increment: Bool) {
-            guard textView != nil else { return }
-            let ordinal = session.nextClozeOrdinal(increment: increment)
-            wrapPlain("{{c\(ordinal)::", suffix: "}}")
-        }
-
-        private func wrapPlain(_ prefix: String, suffix: String) {
-            guard let textView else { return }
-            let selected = textView.selectedRange
-            let attrs = NoteFieldHTML.attributes(for: currentStyle, font: baseFont, listKind: currentListKind)
-            let attributed = NSMutableAttributedString(attributedString: textView.attributedText)
-            attributed.insert(NSAttributedString(string: suffix, attributes: attrs), at: selected.location + selected.length)
-            attributed.insert(NSAttributedString(string: prefix, attributes: attrs), at: selected.location)
-            textView.attributedText = attributed
-            textView.selectedRange = NSRange(
-                location: selected.location + (prefix as NSString).length,
-                length: selected.length
-            )
-        }
-
-        private func toggle(_ keyPath: WritableKeyPath<NoteFieldHTML.Style, Bool>) {
-            guard let textView else { return }
-            let range = textView.selectedRange
-            if range.length == 0 {
-                var style = NoteFieldHTML.style(from: textView.typingAttributes)
-                style[keyPath: keyPath].toggle()
-                textView.typingAttributes = NoteFieldHTML.attributes(for: style, font: baseFont)
-                return
-            }
-            let attributed = NSMutableAttributedString(attributedString: textView.attributedText)
-            let currentlyOn = traitIsUniformlyOn(attributed, range: range, keyPath: keyPath)
-            attributed.enumerateAttributes(in: range, options: []) { attributes, subrange, _ in
-                var style = NoteFieldHTML.style(from: attributes)
-                style[keyPath: keyPath] = !currentlyOn
-                attributed.addAttributes(
-                    NoteFieldHTML.attributes(for: style, font: baseFont),
-                    range: subrange
-                )
-            }
-            textView.attributedText = attributed
-            textView.selectedRange = range
-        }
-
-        /// Applies (or clears, when hex is nil) the text color across the
-        /// selection or typing attributes. Hex is normalized to `#rrggbb`
-        /// so the HTML codec round-trips it through `<span style>`.
-        private func applyTextColor(_ hex: String?) {
-            guard let textView else { return }
-            let normalized = hex.flatMap { NoteFieldHTML.normalizeHex($0) }
-            let range = textView.selectedRange
-            if range.length == 0 {
-                var style = NoteFieldHTML.style(from: textView.typingAttributes)
-                style.textColorHex = normalized
-                textView.typingAttributes = NoteFieldHTML.attributes(for: style, font: baseFont)
-                return
-            }
-            let attributed = NSMutableAttributedString(attributedString: textView.attributedText)
-            attributed.enumerateAttributes(in: range, options: []) { attributes, subrange, _ in
-                var style = NoteFieldHTML.style(from: attributes)
-                style.textColorHex = normalized
-                attributed.addAttributes(
-                    NoteFieldHTML.attributes(for: style, font: baseFont),
-                    range: subrange
-                )
-            }
-            textView.attributedText = attributed
-            textView.selectedRange = range
-        }
-
-        private func applyHighlight(_ hex: String?) {
-            guard let textView else { return }
-            let normalized = hex.flatMap { NoteFieldHTML.normalizeHex($0) }
-            let range = textView.selectedRange
-            if range.length == 0 {
-                var style = NoteFieldHTML.style(from: textView.typingAttributes)
-                style.highlightHex = normalized
-                textView.typingAttributes = NoteFieldHTML.attributes(for: style, font: baseFont)
-                return
-            }
-            let attributed = NSMutableAttributedString(attributedString: textView.attributedText)
-            attributed.enumerateAttributes(in: range, options: []) { attributes, subrange, _ in
-                var style = NoteFieldHTML.style(from: attributes)
-                style.highlightHex = normalized
-                attributed.addAttributes(
-                    NoteFieldHTML.attributes(for: style, font: baseFont),
-                    range: subrange
-                )
-            }
-            textView.attributedText = attributed
-            textView.selectedRange = range
-        }
-
-        private func clearFormatting() {
-            guard let textView else { return }
-            let range = textView.selectedRange
-            let target = range.length > 0 ? range : NSRange(location: 0, length: textView.attributedText.length)
-            let attributed = NSMutableAttributedString(attributedString: textView.attributedText)
-            attributed.setAttributes(
-                NoteFieldHTML.attributes(for: .init(), font: baseFont),
-                range: target
-            )
-            textView.attributedText = attributed
-            textView.selectedRange = range.length > 0 ? range : NSRange(location: target.length, length: 0)
-        }
-
-        private func traitIsUniformlyOn(
-            _ attributed: NSAttributedString,
-            range: NSRange,
-            keyPath: KeyPath<NoteFieldHTML.Style, Bool>
-        ) -> Bool {
-            var allOn = true
-            attributed.enumerateAttributes(in: range, options: []) { attributes, _, stop in
-                if !NoteFieldHTML.style(from: attributes)[keyPath: keyPath] {
-                    allOn = false
-                    stop.pointee = true
-                }
-            }
-            return allOn
-        }
     }
 }
 
@@ -844,10 +669,77 @@ final class NoteFieldTextView: UITextView {
 
     let gutter = UITextView()
     private var gutterWidthConstraint: NSLayoutConstraint!
+    /// One label per visible list marker, reused across layout passes.
+    private var markerLabels: [UILabel] = []
 
     override init(frame: CGRect, textContainer: NSTextContainer?) {
         super.init(frame: frame, textContainer: textContainer)
         configureGutter()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(storageDidEdit),
+            name: NSTextStorage.didProcessEditingNotification,
+            object: textStorage
+        )
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        layoutListMarkers()
+    }
+
+    @objc private func storageDidEdit() {
+        setNeedsLayout()
+    }
+
+    /// List markers are drawn here, not by TextKit: TextKit 2 styles an
+    /// `NSTextList` marker with the paragraph's first character, so an
+    /// underlined, struck or superscript first word underlined, struck or
+    /// shrank the bullet. Like HTML (and Word, Pages, Docs), the marker is
+    /// always plain body type — the same rule NoteFieldMacTextView follows.
+    private func layoutListMarkers() {
+        let markers = NoteFieldHTML.listMarkers(in: textStorage)
+        var used = 0
+        if let layoutManager = textLayoutManager,
+           let contentManager = layoutManager.textContentManager {
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NoteFieldHTML.defaultFont(),
+                .foregroundColor: UIColor.label,
+            ]
+            let start = contentManager.documentRange.location
+            for (location, marker) in markers {
+                guard let textLocation = contentManager.location(start, offsetBy: location) else { continue }
+                layoutManager.ensureLayout(for: NSTextRange(location: textLocation))
+                guard let fragment = layoutManager.textLayoutFragment(for: textLocation),
+                      let line = fragment.textLineFragments.first else { continue }
+                let label = used < markerLabels.count ? markerLabels[used] : makeMarkerLabel()
+                used += 1
+                label.attributedText = NSAttributedString(string: marker, attributes: attrs)
+                label.sizeToFit()
+                let block = NoteFieldHTML.blockStyle(in: textStorage, at: location)
+                let headIndent = NoteFieldHTML.indentStep * CGFloat(max(1, block.indent + 1))
+                let lineRect = line.typographicBounds.offsetBy(
+                    dx: fragment.layoutFragmentFrame.minX,
+                    dy: fragment.layoutFragmentFrame.minY
+                )
+                label.frame.origin = CGPoint(
+                    x: textContainerInset.left + textContainer.lineFragmentPadding
+                        + headIndent - label.bounds.width - 3,
+                    y: textContainerInset.top + lineRect.minY
+                        + (lineRect.height - label.bounds.height) / 2
+                )
+                label.isHidden = false
+            }
+        }
+        for label in markerLabels[used...] { label.isHidden = true }
+    }
+
+    private func makeMarkerLabel() -> UILabel {
+        let label = UILabel()
+        label.isUserInteractionEnabled = false
+        addSubview(label)
+        markerLabels.append(label)
+        return label
     }
 
     @available(*, unavailable)
@@ -893,13 +785,6 @@ final class NoteFieldTextView: UITextView {
             gutter.bottomAnchor.constraint(equalTo: frameLayoutGuide.bottomAnchor),
             gutterWidthConstraint,
         ])
-    }
-}
-
-private extension UIBarButtonItem {
-    func applying(_ body: (UIBarButtonItem) -> Void) -> UIBarButtonItem {
-        body(self)
-        return self
     }
 }
 
@@ -989,6 +874,50 @@ final class SourceLineNumberRuler: NSRulerView {
     }
 }
 
+/// NSTextView subclass that draws list markers itself, in plain body type
+/// whatever the item's text styling (the iOS host does the same with
+/// labels — see NoteFieldTextView.layoutListMarkers).
+final class NoteFieldMacTextView: NSTextView {
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        drawListMarkers()
+    }
+
+    private func drawListMarkers() {
+        guard let layoutManager = layoutManager,
+              let container = textContainer,
+              let storage = textStorage else { return }
+        let markers = NoteFieldHTML.listMarkers(in: storage)
+        guard !markers.isEmpty else { return }
+        let glyphRange = layoutManager.glyphRange(
+            forBoundingRect: visibleRect,
+            in: container
+        )
+        let origin = textContainerOrigin
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NoteFieldHTML.defaultFont(),
+            .foregroundColor: NSColor.labelColor,
+        ]
+        let ns = storage.string as NSString
+        layoutManager.enumerateLineFragments(forGlyphRange: glyphRange) { [self] rect, _, _, lineGlyphs, _ in
+            let lineChars = layoutManager.characterRange(forGlyphRange: lineGlyphs, actualGlyphRange: nil)
+            let paragraph = ns.paragraphRange(for: lineChars)
+            // The marker rides on the paragraph's first line fragment only.
+            guard lineChars.location == paragraph.location,
+                  let marker = markers[paragraph.location] else { return }
+            let block = NoteFieldHTML.blockStyle(in: storage, at: paragraph.location)
+            let levels = max(1, block.indent + 1)
+            let headIndent = NoteFieldHTML.indentStep * CGFloat(levels)
+            let size = marker.size(withAttributes: attrs)
+            let point = NSPoint(
+                x: origin.x + rect.origin.x + headIndent - size.width - 3,
+                y: origin.y + rect.origin.y + (rect.height - size.height) / 2
+            )
+            marker.draw(at: point, withAttributes: attrs)
+        }
+    }
+}
+
 private struct NoteFieldAppKitHost: NSViewRepresentable {
     @Binding var htmlText: String
     var preservesSourceHTML: Bool
@@ -1006,13 +935,15 @@ private struct NoteFieldAppKitHost: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scrollView = NSTextView.scrollableTextView()
+        let scrollView = NSScrollView()
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
         scrollView.hasHorizontalScroller = false
         scrollView.borderType = .noBorder
 
-        let textView = scrollView.documentView as? NSTextView ?? NSTextView()
+        let textView = NoteFieldMacTextView(frame: scrollView.contentView.bounds, textContainer: nil)
+        scrollView.documentView = textView
         textView.delegate = context.coordinator
         textView.isEditable = true
         textView.isSelectable = true
@@ -1039,11 +970,10 @@ private struct NoteFieldAppKitHost: NSViewRepresentable {
               let textView = nsView.documentView as? NSTextView,
               let layoutManager = textView.layoutManager,
               let textContainer = textView.textContainer else { return nil }
-        // Source mode never wraps: don't clamp the container or measurement
-        // (and don't disturb the nowrap setting either).
-        if !context.coordinator.isShowingHTMLSource {
-            textContainer.containerSize = CGSize(width: width, height: .greatestFiniteMagnitude)
-        }
+        // Always clamp the container to the proposed width, source mode
+        // included: an unbounded container in a self-sizing SwiftUI host
+        // reports an infinite intrinsic width and loops -[NSWindow layoutIfNeeded].
+        textContainer.containerSize = CGSize(width: width, height: .greatestFiniteMagnitude)
         layoutManager.ensureLayout(for: textContainer)
         let used = layoutManager.usedRect(for: textContainer)
         let fitting = used.height + textView.textContainerInset.height * 2
@@ -1142,11 +1072,9 @@ private struct NoteFieldAppKitHost: NSViewRepresentable {
         }
 
         private func applyImageSize(_ width: String?) {
-            guard let textView, let storage = textView.textStorage,
-                  let index = selectedImageIndex else { return }
-            guard NoteFieldHTML.setImageWidth(width, in: storage, at: index) else { return }
-            textView.setSelectedRange(NSRange(location: index, length: 1))
-            if let info = NoteFieldHTML.imageInfo(in: storage, at: index) {
+            guard let textView, let index = selectedImageIndex else { return }
+            NoteFieldEdit.applyImageSize(textView, target: self, width, at: index)
+            if let info = NoteFieldHTML.imageInfo(in: textView.textStorage ?? NSTextStorage(), at: index) {
                 session.selectedImage = SelectedFieldImage(
                     filename: info.filename, widthAttr: info.width, heightAttr: info.height
                 )
@@ -1163,22 +1091,22 @@ private struct NoteFieldAppKitHost: NSViewRepresentable {
 
         func load(_ html: String, preservesSourceHTML: Bool) {
             guard let textView else { return }
-            applyWrapping(htmlSource: preservesSourceHTML)
+            applyWrapping()
             toggleRuler(preservesSourceHTML)
             if preservesSourceHTML {
                 let source = NoteFieldHTML.normalizeMathJax(html)
                 textView.textStorage?.setAttributedString(
                     NoteFieldHTML.highlightSource(source, font: sourceMonoFont)
                 )
-                textView.typingAttributes = [
-                    .font: sourceMonoFont,
-                    .foregroundColor: NSColor.labelColor,
-                ]
             } else {
                 textView.textStorage?.setAttributedString(
                     NoteFieldHTML.attributedString(from: html, font: baseFont)
                 )
             }
+            // Reset typing attributes to the end of the loaded content so a
+            // cleared field (Add Note after a styled note) doesn't keep the
+            // previous note's inline styles active.
+            loadTypingAttributes(sourceMode: preservesSourceHTML)
             lastHTML = html
             if preservesSourceHTML {
                 updateSourceChrome()
@@ -1188,23 +1116,34 @@ private struct NoteFieldAppKitHost: NSViewRepresentable {
             }
         }
 
-        /// Source mode scrolls horizontally (matches iOS: one paragraph is
-        /// one visual line); rich mode wraps at the view width.
-        private func applyWrapping(htmlSource: Bool) {
-            guard let textView, let container = textView.textContainer else { return }
-            if htmlSource {
-                textView.isHorizontallyResizable = true
-                container.widthTracksTextView = false
-                container.containerSize = CGSize(
-                    width: CGFloat.greatestFiniteMagnitude,
-                    height: CGFloat.greatestFiniteMagnitude
-                )
-                textView.enclosingScrollView?.hasHorizontalScroller = true
-            } else {
-                textView.isHorizontallyResizable = false
-                container.widthTracksTextView = true
-                textView.enclosingScrollView?.hasHorizontalScroller = false
+        private func loadTypingAttributes(sourceMode: Bool) {
+            guard let textView, let storage = textView.textStorage else { return }
+            if sourceMode {
+                textView.typingAttributes = [
+                    .font: sourceMonoFont,
+                    .foregroundColor: NSColor.labelColor,
+                ]
+                return
             }
+            guard storage.length > 0 else {
+                textView.typingAttributes = NoteFieldHTML.attributes(for: .init(), font: baseFont)
+                return
+            }
+            let end = storage.length - 1
+            let style = NoteFieldHTML.style(from: storage.attributes(at: end, effectiveRange: nil))
+            let block = NoteFieldHTML.blockStyle(in: storage, at: end)
+            textView.typingAttributes = NoteFieldHTML.attributes(for: style, font: baseFont, block: block)
+        }
+
+        /// Both modes wrap at the field width. Source mode used to set a
+        /// greatestFiniteMagnitude container width with horizontal resizing,
+        /// which made the self-sizing SwiftUI host report an unbounded
+        /// intrinsic width and sent the window into a layout loop.
+        private func applyWrapping() {
+            guard let textView, let container = textView.textContainer else { return }
+            textView.isHorizontallyResizable = false
+            container.widthTracksTextView = true
+            textView.enclosingScrollView?.hasHorizontalScroller = false
         }
 
         private func toggleRuler(_ visible: Bool) {
@@ -1235,11 +1174,12 @@ private struct NoteFieldAppKitHost: NSViewRepresentable {
             guard let textView, let storage = textView.textStorage,
                   isShowingHTMLSource else { return }
             let selected = textView.selectedRange()
-            textView.undoManager?.disableUndoRegistration()
-            defer { textView.undoManager?.enableUndoRegistration() }
-            storage.setAttributedString(
-                NoteFieldHTML.highlightSource(storage.string, font: sourceMonoFont)
-            )
+            withUndoRegistrationDisabled(textView.undoManager) {
+                NoteFieldHTML.restyle(
+                    storage,
+                    as: NoteFieldHTML.highlightSource(storage.string, font: sourceMonoFont)
+                )
+            }
             let clamped = min(selected.location, storage.length)
             textView.setSelectedRange(NSRange(location: clamped, length: 0))
         }
@@ -1251,11 +1191,11 @@ private struct NoteFieldAppKitHost: NSViewRepresentable {
                 in: storage.string as NSString,
                 cursor: textView.selectedRange().location
             ) else { return }
-            textView.undoManager?.disableUndoRegistration()
-            defer { textView.undoManager?.enableUndoRegistration() }
             let mark = NSColor.systemYellow.withAlphaComponent(0.3)
-            storage.addAttribute(.backgroundColor, value: mark, range: pair.open)
-            storage.addAttribute(.backgroundColor, value: mark, range: pair.close)
+            withUndoRegistrationDisabled(textView.undoManager) {
+                storage.addAttribute(.backgroundColor, value: mark, range: pair.open)
+                storage.addAttribute(.backgroundColor, value: mark, range: pair.close)
+            }
         }
 
         private func updateCursorStatus() {
@@ -1345,8 +1285,14 @@ private struct NoteFieldAppKitHost: NSViewRepresentable {
         var canRedo: Bool { textView?.undoManager?.canRedo ?? false }
         var currentStyle: NoteFieldHTML.Style {
             guard let textView else { return .init() }
-            let attrs = textView.typingAttributes
-            return NoteFieldHTML.style(from: attrs)
+            let selection = textView.selectedRange()
+            // A non-empty selection reports the style across the selection;
+            // a collapsed caret reports the typing attributes (which undo
+            // restores, so chrome never goes stale after undo/redo).
+            if selection.length > 0, let storage = textView.textStorage, storage.length > 0 {
+                return NoteFieldHTML.style(forSelectionIn: storage, range: selection)
+            }
+            return NoteFieldHTML.style(from: textView.typingAttributes)
         }
 
         var currentListKind: NoteFieldHTML.ListKind {
@@ -1372,44 +1318,28 @@ private struct NoteFieldAppKitHost: NSViewRepresentable {
         }
 
         func textView(_ textView: NSTextView, shouldChangeTextIn range: NSRange, replacementString: String?) -> Bool {
-            guard !isHTMLSource, replacementString == "\n", let storage = textView.textStorage else { return true }
-            guard let selected = NoteFieldHTML.handleReturn(on: storage, range: range, font: baseFont) else {
-                return true
-            }
-            textView.setSelectedRange(selected)
-            commit()
-            session.refreshChrome()
-            return false
+            guard !isHTMLSource, replacementString == "\n" else { return true }
+            // List-aware return as one undo step; when the paragraph is not a
+            // list item the system inserts the newline itself.
+            return !NoteFieldEdit.handleReturn(textView, target: self, range: range, font: baseFont)
         }
 
         func perform(_ action: NoteFieldFormatAction) {
             guard let textView else { return }
-            if isHTMLSource {
-                switch action {
-                case .undo, .redo, .toggleHTMLSource, .dismiss, .camera, .photoLibrary, .attach, .recordAudio: break
-                default: return
-                }
-            }
+            NoteFieldEdit.perform(
+                action,
+                surface: textView,
+                target: self,
+                font: baseFont,
+                isHTMLSource: isShowingHTMLSource,
+                clozeOrdinal: { [weak self] increment in
+                    self?.session.nextClozeOrdinal(increment: increment) ?? 1
+                },
+                selectedImageIndex: selectedImageIndex,
+                forward: { [weak self] media in self?.session.perform(media) },
+                dismiss: { [weak textView] in textView?.window?.makeFirstResponder(nil) }
+            )
             switch action {
-            case .undo: textView.undoManager?.undo()
-            case .redo: textView.undoManager?.redo()
-            case .bold: toggle(\.bold)
-            case .italic: toggle(\.italic)
-            case .underline: toggle(\.underline)
-            case .strike: toggle(\.strike)
-            case .superscript: toggle(\.superscript)
-            case .subscript: toggle(\.subscript)
-            case .code: toggle(\.code)
-            case .math: wrapPlain(#"\("#, suffix: #"\)"#)
-            case .mathBlock: wrapPlain(#"\["#, suffix: #"\]"#)
-            case .mathLatex(let env): wrapPlain("\\begin{\(env)}\n", suffix: "\n\\end{\(env)}")
-            case .textColor(let hex): applyTextColor(hex)
-            case .highlight(let hex): applyHighlight(hex)
-            case .clear: clearFormatting()
-            case .list(let kind): toggleList(kind)
-            case .align(let alignment): applyAlignment(alignment)
-            case .indent: changeIndent(1)
-            case .outdent: changeIndent(-1)
             case .toggleHTMLSource:
                 commit()
                 if session.htmlSourceFields.contains(fieldIndex) {
@@ -1419,36 +1349,15 @@ private struct NoteFieldAppKitHost: NSViewRepresentable {
                 }
                 isShowingHTMLSource = isHTMLSource
                 load(htmlText, preservesSourceHTML: isHTMLSource)
-            case .cloze: wrapCloze(increment: true)
-            case .clozeSame: wrapCloze(increment: false)
-            case .camera:
-                session.perform(.camera)
-            case .photoLibrary:
-                session.perform(.photoLibrary)
-            case .attach:
-                session.perform(.attach)
-            case .recordAudio:
-                session.perform(.recordAudio)
-            case .imageSize(let width):
-                applyImageSize(width)
-            case .dismiss: textView.window?.makeFirstResponder(nil)
-            }
-            switch action {
-            case .toggleHTMLSource, .camera, .photoLibrary, .attach, .recordAudio: break
+            case .camera, .photoLibrary, .attach, .recordAudio: break
             default: commit()
             }
             session.refreshChrome()
         }
 
         func insertImage(filename: String) {
-            guard let textView, let storage = textView.textStorage else { return }
-            let placeholder = NoteFieldHTML.imagePlaceholder(
-                filename: filename,
-                font: baseFont,
-                style: currentStyle,
-                listKind: currentListKind
-            )
-            storage.replaceCharacters(in: textView.selectedRange(), with: placeholder)
+            guard let textView else { return }
+            NoteFieldEdit.insertImage(textView, target: self, filename: filename, font: baseFont)
             commit()
             session.refreshChrome()
             hydrateImages()
@@ -1480,22 +1389,29 @@ private struct NoteFieldAppKitHost: NSViewRepresentable {
         }
 
         func applyLoadedImage(_ image: NSImage?, filename: String) {
-            guard let image, let textView, let storage = textView.textStorage else { return }
+            guard let image, let textView, let storage = textView.textStorage,
+                  let layoutManager = textView.layoutManager else { return }
             let framed = NoteFieldHTML.framedImage(image)
             storage.enumerateAttribute(
                 .attachment,
                 in: NSRange(location: 0, length: storage.length)
-            ) { value, _, _ in
+            ) { value, range, _ in
                 guard let attachment = value as? NoteFieldImageAttachment,
                       attachment.filename == filename else { return }
                 attachment.image = framed
+                // Re-layout the glyph so the loading placeholder's bounds are
+                // fully replaced by the real image: no stacked placeholder /
+                // cropped copy, and no size jump on the next toolbar click.
+                layoutManager.invalidateLayout(forCharacterRange: range, actualCharacterRange: nil)
+                layoutManager.invalidateDisplay(forCharacterRange: range)
             }
             textView.needsLayout = true
             textView.needsDisplay = true
         }
 
         func insertSound(filename: String) {
-            wrapPlain("[sound:\(filename)]", suffix: "")
+            guard let textView else { return }
+            NoteFieldEdit.wrapPlain(textView, target: self, prefix: "[sound:\(filename)]", suffix: "", font: baseFont)
             commit()
             session.refreshChrome()
         }
@@ -1507,135 +1423,6 @@ private struct NoteFieldAppKitHost: NSViewRepresentable {
             htmlText = encoded
         }
 
-        private func toggleList(_ kind: NoteFieldHTML.ListKind) {
-            guard let textView, let storage = textView.textStorage else { return }
-            let selected = NoteFieldHTML.toggleListKind(
-                on: storage,
-                range: textView.selectedRange(),
-                kind: kind,
-                font: baseFont
-            )
-            textView.setSelectedRange(selected)
-        }
-
-        private func applyAlignment(_ alignment: NoteFieldHTML.Alignment) {
-            guard let textView, let storage = textView.textStorage else { return }
-            let selected = textView.selectedRange()
-            NoteFieldHTML.applyAlignment(on: storage, range: selected, alignment: alignment, font: baseFont)
-            textView.setSelectedRange(selected)
-        }
-
-        private func changeIndent(_ delta: Int) {
-            guard let textView, let storage = textView.textStorage else { return }
-            NoteFieldHTML.changeIndent(on: storage, range: textView.selectedRange(), delta: delta, font: baseFont)
-        }
-
-        private func wrapCloze(increment: Bool) {
-            wrapPlain("{{c\(session.nextClozeOrdinal(increment: increment))::", suffix: "}}")
-        }
-
-        private func wrapPlain(_ prefix: String, suffix: String) {
-            guard let textView, let storage = textView.textStorage else { return }
-            let selected = textView.selectedRange()
-            let attrs = NoteFieldHTML.attributes(for: currentStyle, font: baseFont, listKind: currentListKind)
-            storage.insert(NSAttributedString(string: suffix, attributes: attrs), at: selected.location + selected.length)
-            storage.insert(NSAttributedString(string: prefix, attributes: attrs), at: selected.location)
-            textView.setSelectedRange(NSRange(
-                location: selected.location + (prefix as NSString).length,
-                length: selected.length
-            ))
-        }
-
-        private func toggle(_ keyPath: WritableKeyPath<NoteFieldHTML.Style, Bool>) {
-            guard let textView, let storage = textView.textStorage else { return }
-            let range = textView.selectedRange()
-            if range.length == 0 {
-                var style = NoteFieldHTML.style(from: textView.typingAttributes)
-                style[keyPath: keyPath].toggle()
-                textView.typingAttributes = NoteFieldHTML.attributes(for: style, font: baseFont)
-                return
-            }
-            let currentlyOn = traitIsUniformlyOn(storage, range: range, keyPath: keyPath)
-            storage.beginEditing()
-            storage.enumerateAttributes(in: range, options: []) { attributes, subrange, _ in
-                var style = NoteFieldHTML.style(from: attributes)
-                style[keyPath: keyPath] = !currentlyOn
-                storage.addAttributes(
-                    NoteFieldHTML.attributes(for: style, font: baseFont),
-                    range: subrange
-                )
-            }
-            storage.endEditing()
-        }
-
-        private func applyTextColor(_ hex: String?) {
-            guard let textView, let storage = textView.textStorage else { return }
-            let normalized = hex.flatMap { NoteFieldHTML.normalizeHex($0) }
-            let range = textView.selectedRange()
-            if range.length == 0 {
-                var style = NoteFieldHTML.style(from: textView.typingAttributes)
-                style.textColorHex = normalized
-                textView.typingAttributes = NoteFieldHTML.attributes(for: style, font: baseFont)
-                return
-            }
-            storage.beginEditing()
-            storage.enumerateAttributes(in: range, options: []) { attributes, subrange, _ in
-                var style = NoteFieldHTML.style(from: attributes)
-                style.textColorHex = normalized
-                storage.addAttributes(
-                    NoteFieldHTML.attributes(for: style, font: baseFont),
-                    range: subrange
-                )
-            }
-            storage.endEditing()
-        }
-
-        private func applyHighlight(_ hex: String?) {
-            guard let textView, let storage = textView.textStorage else { return }
-            let normalized = hex.flatMap { NoteFieldHTML.normalizeHex($0) }
-            let range = textView.selectedRange()
-            if range.length == 0 {
-                var style = NoteFieldHTML.style(from: textView.typingAttributes)
-                style.highlightHex = normalized
-                textView.typingAttributes = NoteFieldHTML.attributes(for: style, font: baseFont)
-                return
-            }
-            storage.beginEditing()
-            storage.enumerateAttributes(in: range, options: []) { attributes, subrange, _ in
-                var style = NoteFieldHTML.style(from: attributes)
-                style.highlightHex = normalized
-                storage.addAttributes(
-                    NoteFieldHTML.attributes(for: style, font: baseFont),
-                    range: subrange
-                )
-            }
-            storage.endEditing()
-        }
-
-        private func clearFormatting() {
-            guard let textView, let storage = textView.textStorage else { return }
-            let range = textView.selectedRange()
-            let target = range.length > 0 ? range : NSRange(location: 0, length: storage.length)
-            storage.setAttributes(
-                NoteFieldHTML.attributes(for: .init(), font: baseFont),
-                range: target
-            )
-        }
-
-        private func traitIsUniformlyOn(
-            _ attributed: NSAttributedString,
-            range: NSRange,
-            keyPath: KeyPath<NoteFieldHTML.Style, Bool>
-        ) -> Bool {
-            var allOn = true
-            attributed.enumerateAttributes(in: range, options: []) { attributes, _, stop in
-                if !NoteFieldHTML.style(from: attributes)[keyPath: keyPath] {
-                    allOn = false
-                    stop.pointee = true
-                }
-            }
-            return allOn
-        }
     }
 }
 

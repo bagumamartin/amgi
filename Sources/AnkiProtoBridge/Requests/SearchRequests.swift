@@ -152,6 +152,28 @@ extension Request where Response == Void {
     }
 }
 
+
+extension Request where Response == Void {
+    /// Sets whether `browserRowForId` reads its ids as notes or cards
+    /// (`BrowserTableShowNotesMode`). The engine keys rows off this
+    /// collection setting, not the request, so it must match the ids the
+    /// caller passes. Not undoable: it is view state, like desktop's toggle.
+    public static func setBrowserNotesMode(_ notesMode: Bool) -> Self {
+        Self(
+            serviceId: ServiceID.config,
+            methodId: ConfigMethod.setConfigBool,
+            encode: {
+                var proto = Anki_Config_SetConfigBoolRequest()
+                proto.key = .browserTableShowNotesMode
+                proto.value = notesMode
+                proto.undoable = false
+                return try proto.serializedData()
+            },
+            decode: { _ in () }
+        )
+    }
+}
+
 extension Request where Response == BrowserRowData {
     /// One engine-rendered table row. Cell order follows the active
     /// column set; see `BrowserRowData`.

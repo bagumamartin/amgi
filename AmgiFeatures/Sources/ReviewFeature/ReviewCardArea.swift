@@ -92,7 +92,9 @@ struct ReviewCardArea: View {
                 }
             }
             .onDisappear { nativeAudioPlayer.stop() }
-            .sheet(isPresented: $showRenderModeSheet) { renderModeSheet }
+            .sheet(isPresented: $showRenderModeSheet) { renderModeSheet
+                .amgiSheetSize(.compact)
+            }
 
             Spacer()
 

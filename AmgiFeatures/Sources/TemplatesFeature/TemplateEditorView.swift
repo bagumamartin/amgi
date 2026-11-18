@@ -129,7 +129,7 @@ package struct TemplateEditorView: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
+        ToolbarItem(placement: .cancellationAction) {
             Button("Cancel") { attemptDismiss() }
                 .amgiToolbarTextButton(tone: .neutral)
                 .keyboardShortcut(.cancelAction)
@@ -140,7 +140,7 @@ package struct TemplateEditorView: View {
                 .foregroundStyle(palette.textPrimary)
                 .lineLimit(1)
         }
-        ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItem(placement: .confirmationAction) {
             Button("Fields") { destination = .fieldManager }
                 .amgiToolbarTextButton(tone: .neutral)
                 .disabled(model.isLoading || model.hasUnsavedChanges)
@@ -150,7 +150,7 @@ package struct TemplateEditorView: View {
                         : "Edit the fields in this notetype"
                 )
         }
-        ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItem(placement: .confirmationAction) {
             if model.isSaving {
                 ProgressView()
             } else {
@@ -506,8 +506,8 @@ struct TemplateEditorPresentations<FieldManager: View, Preview: View>: ViewModif
             } message: {
                 Text("You have unsaved changes. Discard them?")
             }
-            .sheet(isPresented: $destination.fieldManager) { fieldManager() }
-            .sheet(isPresented: $destination.preview) { preview() }
+            .sheet(isPresented: $destination.fieldManager) { fieldManager().amgiSheetSize(.form) }
+            .sheet(isPresented: $destination.preview) { preview().amgiSheetSize(.form) }
     }
 }
 

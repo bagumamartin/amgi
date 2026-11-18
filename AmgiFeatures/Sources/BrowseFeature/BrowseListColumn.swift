@@ -22,7 +22,6 @@ import AmgiTheme
 /// is an explicit mode from the overflow Select item.
 struct BrowseListColumn: View {
     @Environment(\.palette) private var palette
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Bindable var model: BrowseModel
     @Binding var selectionState: BrowseSelectionState
     let onSwipeDelete: (NoteRecord) -> Void
@@ -33,15 +32,27 @@ struct BrowseListColumn: View {
     /// Reveal a detail column after an explicit row action. On macOS this is
     /// also used when the inspector was hidden by the user.
     var onRequestDetails: (() -> Void)? = nil
+    /// Opens the "Columns…" picker (the configured engine column set). The
+    /// Table display reaches it from its header context menu on macOS.
+    var onRequestColumns: (() -> Void)? = nil
 
     #if os(macOS)
     @State private var multiSelection: Set<Int64> = []
+    #else
+    /// Table display selection on iOS: a tap focuses the row and pushes
+    /// detail, same as a Rows-mode tap. macOS uses the multi-selection above.
+    @State private var tableSelection: Set<Int64> = []
     #endif
     @AppStorage("browse.display") private var displayRaw = BrowseDisplay.rows.rawValue
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var gridWidth: CGFloat = 0
 
-    private var display: BrowseDisplay { BrowseDisplay(rawValue: displayRaw) ?? .rows }
+    /// Stored display, resolved against the current width: a persisted
+    /// `.table` on compact width (iPhone) falls back to `.rows`.
+    private var display: BrowseDisplay {
+        BrowseDisplay(rawValue: displayRaw)?.resolved(for: horizontalSizeClass) ?? .rows
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -51,6 +62,7 @@ struct BrowseListColumn: View {
             }
             Divider()
             statefulContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .amgiScreenCanvas()
         #if os(macOS)
@@ -122,6 +134,7 @@ struct BrowseListColumn: View {
                 }
             }
             .pickerStyle(.segmented)
+            .labelsHidden()
             .fixedSize()
             .accessibilityLabel("Show notes or cards")
 
@@ -131,11 +144,19 @@ struct BrowseListColumn: View {
                 ProgressView()
                     .controlSize(.small)
             } else {
-                Text(countLabel)
-                    .amgiFont(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(palette.textSecondary)
-                    .accessibilityLabel(selectionSummary)
+                // One line, falling back to the bare number: in a tight
+                // column the count is offered almost no width, and wrapping
+                // text grows a glyph-per-line column tall enough to stretch
+                // the whole header.
+                ViewThatFits(in: .horizontal) {
+                    Text(countLabel)
+                    Text(model.ids.count, format: .number.locale(L10n.locale))
+                }
+                .amgiFont(.caption)
+                .monospacedDigit()
+                .foregroundStyle(palette.textSecondary)
+                .lineLimit(1)
+                .accessibilityLabel(selectionSummary)
             }
 
             #if os(macOS)
@@ -161,7 +182,7 @@ struct BrowseListColumn: View {
 
             Menu {
                 Picker("View as", selection: $displayRaw) {
-                    ForEach(BrowseDisplay.allCases) { mode in
+                    ForEach(BrowseDisplay.offered(for: horizontalSizeClass)) { mode in
                         Label(mode.title, systemImage: mode.systemImage).tag(mode.rawValue)
                     }
                 }
@@ -171,7 +192,7 @@ struct BrowseListColumn: View {
                     .labelStyle(.iconOnly)
             }
             .fixedSize()
-            .help("Rows, waterfall, or grid")
+            .help("Rows, waterfall, grid, or table")
 
             Menu {
                 Picker("Sort by", selection: $model.sortOrder) {
@@ -280,6 +301,48 @@ struct BrowseListColumn: View {
         }
     }
 
+    /// Select-mode toggle for one result row, shared by every row
+    /// presentation (Rows and Table). Keeps the native macOS selection in
+    /// sync with `selectionState`.
+    private func toggleRowSelection(_ idRaw: Int64) {
+        switch model.mode {
+        case .notes:
+            let noteID = NoteID(idRaw)
+            if selectionState.isSelectMode {
+                selectionState.toggle(noteID)
+                #if os(macOS)
+                if selectionState.contains(noteID) {
+                    multiSelection.insert(idRaw)
+                } else {
+                    multiSelection.remove(idRaw)
+                }
+                #endif
+            } else {
+                selectionState.enterSelectMode(preselect: noteID)
+                #if os(macOS)
+                multiSelection.insert(idRaw)
+                #endif
+            }
+        case .cards:
+            let cardID = CardID(idRaw)
+            if selectionState.isSelectMode {
+                selectionState.toggle(card: cardID)
+                #if os(macOS)
+                if selectionState.contains(card: cardID) {
+                    multiSelection.insert(idRaw)
+                } else {
+                    multiSelection.remove(idRaw)
+                }
+                #endif
+            } else {
+                selectionState.enterSelectMode(preselectCard: cardID)
+                #if os(macOS)
+                multiSelection = [idRaw]
+                #endif
+            }
+        }
+    }
+
     /// iOS-only: the hand-rolled checkmark list. macOS never enters it —
     /// ⌘-click on the native list is the desktop idiom.
     private var showsCheckmarks: Bool {
@@ -290,22 +353,13 @@ struct BrowseListColumn: View {
         #endif
     }
 
-    /// Configured engine columns are most useful where there is room for
-    /// labels and values. Compact rows keep the touch-friendly two-line
-    /// presentation until the user opens a detail/full-width layout.
-    private var usesConfiguredColumns: Bool {
+    /// The row is highlighted by the native multi-selection on macOS; its
+    /// trailing actions must stay legible on the accent fill.
+    private func isRowSelected(_ idRaw: Int64) -> Bool {
         #if os(macOS)
-        true
+        return multiSelection.contains(idRaw)
         #else
-        horizontalSizeClass == .regular
-        #endif
-    }
-
-    private var showsCardOverflowButton: Bool {
-        #if os(macOS)
-        true
-        #else
-        false
+        return false
         #endif
     }
 
@@ -339,6 +393,7 @@ struct BrowseListColumn: View {
         switch display {
         case .rows: rowList
         case .grid, .waterfall: tileScroll
+        case .table: tableView
         }
     }
 
@@ -451,7 +506,8 @@ struct BrowseListColumn: View {
                 browseModel: model,
                 cardId: card?.id ?? CardID(idRaw),
                 noteId: card?.nid,
-                showsOverflowButton: showsCardOverflowButton,
+                showsOverflowButton: true,
+                isSelected: isRowSelected(idRaw),
                 onActivate: {
                     #if os(iOS)
                     activateRow(idRaw)
@@ -464,46 +520,17 @@ struct BrowseListColumn: View {
                     }
                 },
                 onToggleSelection: {
-                    let cardID = card?.id ?? CardID(idRaw)
-                    if selectionState.isSelectMode {
-                        selectionState.toggle(card: cardID)
-                        #if os(macOS)
-                        if selectionState.contains(card: cardID) {
-                            multiSelection.insert(idRaw)
-                        } else {
-                            multiSelection.remove(idRaw)
-                        }
-                        #endif
-                    } else {
-                        selectionState.enterSelectMode(preselectCard: cardID)
-                        #if os(macOS)
-                        multiSelection = [idRaw]
-                        #endif
-                    }
+                    toggleRowSelection(idRaw)
                 },
                 onSuccess: {
                     Task { await model.performSearch() }
                 }
             ) {
-                if usesConfiguredColumns {
-                    BrowserConfiguredRow(
-                        model: model,
-                        rowID: idRaw,
-                        columns: model.activeBrowserColumns
-                    ) {
-                        CardRowView(
-                            card: card,
-                            dueText: card.flatMap { model.dueLabel(for: $0) },
-                            noteTitle: card.flatMap { model.parentNoteTitle(for: $0) }
-                        )
-                    }
-                } else {
-                    CardRowView(
-                        card: card,
-                        dueText: card.flatMap { model.dueLabel(for: $0) },
-                        noteTitle: card.flatMap { model.parentNoteTitle(for: $0) }
-                    )
-                }
+                CardRowView(
+                    card: card,
+                    dueText: card.flatMap { model.dueLabel(for: $0) },
+                    noteTitle: card.flatMap { model.parentNoteTitle(for: $0) }
+                )
             }
             .onAppear { loadMore(index) }
         }
@@ -528,6 +555,7 @@ struct BrowseListColumn: View {
                 browseModel: model,
                 noteId: note.id,
                 showsOverflowButton: true,
+                isSelected: isRowSelected(note.id.rawValue),
                 onActivate: {
                     #if os(iOS)
                     activateRow(note.id.rawValue)
@@ -540,37 +568,13 @@ struct BrowseListColumn: View {
                     }
                 },
                 onToggleSelection: {
-                    if selectionState.isSelectMode {
-                        selectionState.toggle(note.id)
-                        #if os(macOS)
-                        if selectionState.contains(note.id) {
-                            multiSelection.insert(note.id.rawValue)
-                        } else {
-                            multiSelection.remove(note.id.rawValue)
-                        }
-                        #endif
-                    } else {
-                        selectionState.enterSelectMode(preselect: note.id)
-                        #if os(macOS)
-                        multiSelection.insert(note.id.rawValue)
-                        #endif
-                    }
+                    toggleRowSelection(note.id.rawValue)
                 },
                 onSuccess: {
                     Task { await model.performSearch() }
                 }
             ) {
-                if usesConfiguredColumns {
-                    BrowserConfiguredRow(
-                        model: model,
-                        rowID: note.id.rawValue,
-                        columns: model.activeBrowserColumns
-                    ) {
-                        NoteRowView(note: note, notetypeName: model.notetypeNames[note.mid])
-                    }
-                } else {
-                    NoteRowView(note: note, notetypeName: model.notetypeNames[note.mid])
-                }
+                NoteRowView(note: note, notetypeName: model.notetypeNames[note.mid])
             }
             .onAppear { loadMore(index) }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -590,19 +594,20 @@ struct BrowseListColumn: View {
         return EntityIdentifier(for: entity)
     }
 
+    /// Same text styles and spacing as `NoteRowView`, redacted, so a row
+    /// keeps the height it was first measured at once its note arrives.
     private func hydratingRow(index: Int) -> some View {
-        HStack(spacing: 12) {
-            Circle().fill(palette.surfaceElevated).frame(width: 34, height: 34)
-            VStack(alignment: .leading, spacing: 4) {
-                Capsule()
-                    .fill(palette.surfaceElevated)
-                    .frame(width: 160, height: 12)
-                Capsule()
-                    .fill(palette.surfaceElevated.opacity(0.6))
-                    .frame(width: 100, height: 10)
-            }
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Loading note title")
+                .amgiFont(.body)
+            Text("Note type · tags")
+                .amgiFont(.caption)
         }
-        .opacity(0.7)
+        .lineLimit(1)
+        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .redacted(reason: .placeholder)
+        .accessibilityLabel("Loading")
         .onAppear { loadMore(index) }
     }
 
@@ -623,15 +628,21 @@ struct BrowseListColumn: View {
 
 // MARK: - Row actions (ellipsis + long-press)
 
-/// Shared chrome for a browse row: optional trailing `…` menu, and a
-/// long-press / right-click context menu with the same card actions. Resolves
-/// a note's first card lazily so notes-mode rows can host card-scoped ops.
+/// Shared chrome for a browse row: a single trailing `…` menu (its own
+/// indicator chevron is hidden, so the row shows exactly one actions
+/// affordance) and a long-press / right-click context menu with the same
+/// card actions. Resolves a note's first card lazily so notes-mode rows
+/// can host card-scoped ops.
 @MainActor
 private struct BrowseActionRow<Content: View>: View {
+    @Environment(\.palette) private var palette
     var browseModel: BrowseModel
     var cardId: CardID? = nil
     var noteId: NoteID? = nil
     var showsOverflowButton: Bool
+    /// Native multi-selection highlight (macOS): the accent-filled row's
+    /// actions must switch to `palette.onAccent` to stay legible.
+    var isSelected: Bool = false
     var onActivate: (() -> Void)? = nil
     var onOpenDetails: (() -> Void)? = nil
     var onToggleSelection: (() -> Void)? = nil
@@ -659,30 +670,16 @@ private struct BrowseActionRow<Content: View>: View {
         .accessibilityHint("Right-click for row actions")
         #endif
         .contextMenu {
-            if let onOpenDetails {
-                Button {
-                    onOpenDetails()
-                } label: {
-                    Label("Open Details", systemImage: "sidebar.trailing")
-                }
-            }
-            if let onToggleSelection {
-                Button {
-                    onToggleSelection()
-                } label: {
-                    Label("Toggle Batch Selection", systemImage: "checkmark.circle")
-                }
-            }
-            if onOpenDetails != nil || onToggleSelection != nil {
-                Divider()
-            }
-            if let note = effectiveNoteId {
-                provenanceAndShelf(note)
-                Divider()
-            }
-            if let id = effectiveCardId {
-                actionMenu(cardId: id)
-            }
+            BrowseRowContextMenu(
+                browseModel: browseModel,
+                cardId: effectiveCardId,
+                noteId: effectiveNoteId,
+                menuModel: menuModel,
+                confirmDeleteNote: $confirmDeleteNote,
+                onOpenDetails: onOpenDetails,
+                onToggleSelection: onToggleSelection,
+                onSuccess: onSuccess
+            )
         }
         .cardActionPresentations(
             model: menuModel,
@@ -718,6 +715,89 @@ private struct BrowseActionRow<Content: View>: View {
         noteId ?? cardId.flatMap { browseModel.card(at: $0.rawValue)?.nid }
     }
 
+    private var taskIdentity: Int64 {
+        cardId?.rawValue ?? noteId?.rawValue ?? 0
+    }
+
+    @ViewBuilder
+    private var overflowButton: some View {
+        // One affordance: the ellipsis itself. The menu indicator chevron
+        // is hidden — a second chevron button beside the ⋯ read as two
+        // separate controls and both vanished on the selected row's
+        // accent fill.
+        let iconColor = isSelected ? palette.onAccent : palette.accent
+        if let id = effectiveCardId {
+            Menu {
+                actionMenu(cardId: id)
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .amgiFont(.bodyEmphasis)
+                    .foregroundStyle(iconColor)
+            }
+            .menuIndicator(.hidden)
+            .accessibilityLabel("Card actions")
+            .help("Card and note actions")
+        } else {
+            Image(systemName: "ellipsis.circle")
+                .amgiFont(.bodyEmphasis)
+                .foregroundStyle(isSelected ? palette.onAccent : palette.textTertiary)
+                .accessibilityLabel("Card actions unavailable")
+        }
+    }
+}
+
+// MARK: - Shared row context menu
+
+/// The per-row context menu, shared by every list presentation (Rows-mode
+/// `BrowseActionRow` and Table-mode rows) so the two never drift: open /
+/// batch-selection items, provenance (book link, shelf), then the card
+/// actions. The host applies `.cardActionPresentations` *outside* the menu
+/// with the same `menuModel` / `confirmDeleteNote` — presentations attached
+/// to menu content never show.
+@MainActor
+struct BrowseRowContextMenu: View {
+    let browseModel: BrowseModel
+    var cardId: CardID?
+    var noteId: NoteID?
+    let menuModel: CardContextMenuModel
+    @Binding var confirmDeleteNote: Bool
+    var onOpenDetails: (() -> Void)?
+    var onToggleSelection: (() -> Void)?
+    var onSuccess: (() -> Void)?
+
+    var body: some View {
+        if let onOpenDetails {
+            Button {
+                onOpenDetails()
+            } label: {
+                Label("Open Details", systemImage: "sidebar.trailing")
+            }
+        }
+        if let onToggleSelection {
+            Button {
+                onToggleSelection()
+            } label: {
+                Label("Toggle Batch Selection", systemImage: "checkmark.circle")
+            }
+        }
+        if onOpenDetails != nil || onToggleSelection != nil {
+            Divider()
+        }
+        if let note = noteId {
+            provenanceAndShelf(note)
+            Divider()
+        }
+        if let id = cardId {
+            CardActionMenuSections(
+                model: menuModel,
+                cardId: id,
+                noteId: noteId,
+                confirmDeleteNote: $confirmDeleteNote,
+                onAction: { _ in onSuccess?() }
+            )
+        }
+    }
+
     @ViewBuilder
     private func provenanceAndShelf(_ note: NoteID) -> some View {
         if let link = browseModel.cardLink(for: note) {
@@ -740,138 +820,6 @@ private struct BrowseActionRow<Content: View>: View {
                 Label("Add to Shelf", systemImage: "tray.and.arrow.down")
             }
         }
-    }
-
-    private var taskIdentity: Int64 {
-        cardId?.rawValue ?? noteId?.rawValue ?? 0
-    }
-
-    @ViewBuilder
-    private var overflowButton: some View {
-        if let id = effectiveCardId {
-            Menu {
-                actionMenu(cardId: id)
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .amgiFont(.bodyEmphasis)
-            }
-            .accessibilityLabel("Card actions")
-            .help("Card and note actions")
-        } else {
-            Image(systemName: "ellipsis.circle")
-                .amgiFont(.bodyEmphasis)
-                .foregroundStyle(.tertiary)
-                .accessibilityLabel("Card actions unavailable")
-        }
-    }
-}
-
-// MARK: - Configured browser columns
-
-/// Lazy engine-row bridge used by regular-width Browse columns. The old
-/// fallback rendered only a title and subtitle, even though the engine had
-/// already fetched the user's configured column set. This view keeps the
-/// compact fallback while the row RPC is in flight, then presents every
-/// active column with its real catalog label.
-private struct BrowserConfiguredRow<Content: View>: View {
-    let model: BrowseModel
-    let rowID: Int64
-    let columns: [BrowserColumnSpec]
-    @ViewBuilder let fallback: () -> Content
-
-    @State private var engineRow: BrowserRowData?
-    @State private var loadedRowID: Int64?
-
-    init(
-        model: BrowseModel,
-        rowID: Int64,
-        columns: [BrowserColumnSpec],
-        @ViewBuilder fallback: @escaping () -> Content
-    ) {
-        self.model = model
-        self.rowID = rowID
-        self.columns = columns
-        self.fallback = fallback
-    }
-
-    var body: some View {
-        Group {
-            if let engineRow, loadedRowID == rowID, !columns.isEmpty {
-                BrowserConfiguredCells(
-                    row: engineRow,
-                    columns: columns,
-                    mode: model.mode
-                )
-            } else {
-                fallback()
-            }
-        }
-        .task(id: "\(rowID)|\(columns.map(\.key).joined(separator: ","))") {
-            guard !columns.isEmpty else {
-                engineRow = nil
-                loadedRowID = nil
-                return
-            }
-            let loaded = await model.browserRow(for: rowID)
-            guard !Task.isCancelled else { return }
-            engineRow = loaded
-            loadedRowID = rowID
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private struct BrowserConfiguredCells: View {
-    let row: BrowserRowData
-    let columns: [BrowserColumnSpec]
-    let mode: BrowseModel.Mode
-
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: 0) {
-                ForEach(Array(columns.enumerated()), id: \.offset) { index, column in
-                    let cell = index < row.cells.count ? row.cells[index] : nil
-                    VStack(alignment: horizontalAlignment(for: column), spacing: 3) {
-                        Text(label(for: column))
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                        Text(cell?.text ?? "—")
-                            .font(cellFont)
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                            .truncationMode(cell?.elide == .middle ? .middle : .tail)
-                            .frame(maxWidth: .infinity, alignment: alignment(for: column))
-                    }
-                    .padding(.horizontal, 8)
-                    .frame(minWidth: 92, maxWidth: 220, alignment: alignment(for: column))
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityLabel(
-            columns.enumerated().map { index, column in
-                let value = index < row.cells.count ? row.cells[index].text : "—"
-                return "\(label(for: column)): \(value)"
-            }.joined(separator: ", ")
-        )
-    }
-
-    private var cellFont: Font {
-        guard let size = row.fontSize, size > 0 else { return .body }
-        return .system(size: min(max(CGFloat(size), 10), 32))
-    }
-
-    private func label(for column: BrowserColumnSpec) -> String {
-        mode == .notes ? column.notesLabel : column.cardsLabel
-    }
-
-    private func horizontalAlignment(for column: BrowserColumnSpec) -> HorizontalAlignment {
-        column.alignment == .center ? .center : .leading
-    }
-
-    private func alignment(for column: BrowserColumnSpec) -> Alignment {
-        Alignment(horizontal: horizontalAlignment(for: column), vertical: .top)
     }
 }
 
@@ -905,15 +853,17 @@ struct NoteRowView: View {
         browsePlainTextTitle(for: note, fallback: notetypeName)
     }
 
-    @ViewBuilder
+    /// Always laid out, even before the note type name has loaded: macOS
+    /// caches a row's first measured height, so a row drawn without its
+    /// subtitle stayed squashed after the subtitle arrived.
     private var subtitleView: some View {
-        if let subtitle = composeNoteSubtitle(notetypeName: notetypeName, tags: note.tags) {
-            Text(subtitle)
-                .amgiFont(.caption)
-                .foregroundStyle(palette.textSecondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-        }
+        let subtitle = composeNoteSubtitle(notetypeName: notetypeName, tags: note.tags)
+        return Text(subtitle ?? " ")
+            .amgiFont(.caption)
+            .foregroundStyle(palette.textSecondary)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .accessibilityHidden(subtitle == nil)
     }
 
     private var hasMarkedTag: Bool {
@@ -932,9 +882,6 @@ struct CardRowView: View {
     var dueText: String? = nil
     /// Recognizable title source (parent note sort field, HTML-stripped).
     var noteTitle: String? = nil
-    /// Engine-rendered row (question/answer cells + semantic color) when the
-    /// active column set has been fetched; takes precedence for title.
-    var engineRow: BrowserRowData? = nil
 
     var body: some View {
         HStack(spacing: 10) {
@@ -953,20 +900,24 @@ struct CardRowView: View {
                 flagPill(flags: card.flags)
                 duePill(queue: card.queue, type: card.type)
             } else {
-                // Hydrating placeholder mirrors hydratingRow geometry.
+                // Hydrating placeholder keeps the loaded row's two-line
+                // height, so the row doesn't resize once the card arrives.
                 Circle().fill(palette.surfaceElevated).frame(width: 10, height: 10)
-                Text("Loading…")
-                    .amgiFont(.caption)
-                    .foregroundStyle(palette.textTertiary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Loading…")
+                        .amgiFont(.body)
+                        .foregroundStyle(palette.textTertiary)
+                    Text(" ")
+                        .amgiFont(.caption)
+                        .accessibilityHidden(true)
+                }
+                Spacer(minLength: 8)
             }
         }
         .padding(.vertical, 2)
     }
 
     private func title(for card: CardRecord) -> String {
-        if let engineRow, let first = engineRow.cells.first, !first.text.isEmpty {
-            return first.text
-        }
         if let noteTitle, !noteTitle.isEmpty { return noteTitle }
         return "Card \(card.ord + 1)"
     }
@@ -1037,11 +988,11 @@ struct CardRowView: View {
 
 // MARK: - Rendered cards (grid and waterfall)
 
-/// How the results list lays out: text rows, or pictures of the cards as
-/// they look in review — a uniform grid, or a waterfall that keeps each
-/// card's own height.
+/// How the results list lays out: text rows, pictures of the cards as they
+/// look in review — a uniform grid, or a waterfall that keeps each card's
+/// own height — or a table of the engine's configured browser columns.
 enum BrowseDisplay: String, CaseIterable, Identifiable {
-    case rows, waterfall, grid
+    case rows, waterfall, grid, table
 
     var id: String { rawValue }
 
@@ -1050,6 +1001,7 @@ enum BrowseDisplay: String, CaseIterable, Identifiable {
         case .rows: L10n.text("Rows")
         case .waterfall: L10n.text("Waterfall")
         case .grid: L10n.text("Grid")
+        case .table: L10n.text("Table")
         }
     }
 
@@ -1058,7 +1010,21 @@ enum BrowseDisplay: String, CaseIterable, Identifiable {
         case .rows: "list.bullet"
         case .waterfall: "rectangle.3.group"
         case .grid: "square.grid.2x2"
+        case .table: "tablecells"
         }
+    }
+
+    /// Modes offered in the View-as picker. The Table needs a regular-width
+    /// column to be useful, so compact width (iPhone) does not offer it.
+    static func offered(for sizeClass: UserInterfaceSizeClass?) -> [BrowseDisplay] {
+        sizeClass == .compact ? allCases.filter { $0 != .table } : allCases
+    }
+
+    /// A stored `.table` on compact width falls back to rows; every other
+    /// persisted value resolves to itself, so existing `browse.display`
+    /// values keep working.
+    func resolved(for sizeClass: UserInterfaceSizeClass?) -> BrowseDisplay {
+        self == .table && sizeClass == .compact ? .rows : self
     }
 }
 
@@ -1149,6 +1115,47 @@ extension BrowseListColumn {
             onRequestDetails?()
         }
     }
+
+    // MARK: Table display
+
+    /// Native `Table` over the current result ids, one column per active
+    /// engine browser column. Regular width only — compact resolves `.table`
+    /// to `.rows` before reaching this. Selection is the same binding Rows
+    /// mode uses: macOS multi-selection feeds `applySelection`, iOS single
+    /// selection focuses the row and pushes detail.
+    var tableView: some View {
+        BrowseTableView(
+            model: model,
+            selection: tableSelectionBinding,
+            onOpenDetails: { idRaw in
+                Task {
+                    await focusRow(idRaw)
+                    onRequestDetails?()
+                }
+            },
+            onToggleSelection: { idRaw in
+                toggleRowSelection(idRaw)
+            },
+            onSuccess: {
+                Task { await model.performSearch() }
+            },
+            onRequestColumns: onRequestColumns
+        )
+        #if os(iOS)
+        .onChange(of: tableSelection) { _, new in
+            guard new.count == 1, let id = new.first else { return }
+            activateRow(id)
+        }
+        #endif
+    }
+
+    private var tableSelectionBinding: Binding<Set<Int64>> {
+        #if os(macOS)
+        return $multiSelection
+        #else
+        return $tableSelection
+        #endif
+    }
 }
 
 /// One result as a picture of its card's question side. Shows the note's
@@ -1196,13 +1203,21 @@ private struct CardTile: View {
         if let image {
             picture(image)
         } else {
-            Text(note.map { browsePlainTextTitle(for: $0, fallback: nil) } ?? "")
+            let title = Text(note.map { browsePlainTextTitle(for: $0, fallback: nil) } ?? "")
                 .amgiFont(.caption)
                 .foregroundStyle(palette.textSecondary)
                 .lineLimit(fixedAspect ? 6 : 4)
                 .padding(10)
-                .frame(maxWidth: .infinity, minHeight: fixedAspect ? nil : 90, alignment: .topLeading)
-                .aspectRatio(fixedAspect ? 3.0 / 4.0 : nil, contentMode: .fit)
+            if fixedAspect {
+                // The 3:4 frame comes from a shape, not from `.aspectRatio`
+                // on the text: that shrank the text's width to fit and wrapped
+                // titles a few letters per line.
+                Color.clear
+                    .aspectRatio(3.0 / 4.0, contentMode: .fit)
+                    .overlay(alignment: .topLeading) { title }
+            } else {
+                title.frame(maxWidth: .infinity, minHeight: 90, alignment: .topLeading)
+            }
         }
     }
 
@@ -1214,10 +1229,15 @@ private struct CardTile: View {
         let view = Image(nsImage: image).resizable()
         #endif
         if fixedAspect {
+            // Width-fitted, top-aligned: the whole card shows, and only a card
+            // taller than the tile loses its bottom. Filling the 3:4 tile with a
+            // wide, short render cropped both sides of every text card.
             Color.clear
                 .aspectRatio(3.0 / 4.0, contentMode: .fit)
                 .overlay(alignment: .top) {
-                    view.aspectRatio(contentMode: .fill)
+                    view.aspectRatio(image.size.width / max(image.size.height, 1), contentMode: .fit)
+                        .frame(maxWidth: .infinity)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .clipped()
         } else {
@@ -1243,3 +1263,4 @@ private struct CardTile: View {
         image = rendered
     }
 }
+

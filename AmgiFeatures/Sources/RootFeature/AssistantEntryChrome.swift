@@ -87,6 +87,29 @@ struct FloatingAssistantEntry: View {
     #endif
 }
 
+/// Browse's variant of `FloatingAssistantEntry`: the assistant's head alone
+/// in a glass circle — the same entry Review uses. No Quick Capture `+`:
+/// Browse has its own Add, and the single circle leaves Browse's own bottom
+/// controls (the preview's Show Answer / Answer Only / Play Audio) clear.
+struct AssistantOnlyEntry: View {
+    let openAssistant: () -> Void
+
+    var body: some View {
+        Button(action: openAssistant) {
+            // Bottom-trailing corner: the content is up and left.
+            AssistantHead(.idle, gaze: CGPoint(x: -0.5, y: -0.6))
+                .frame(width: 32, height: 32)
+                .frame(width: 48, height: 48)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .accessibilityLabel("Ask AI")
+        .accessibilityIdentifier("assistant.entry")
+        .help("Ask AI about your collection")
+    }
+}
+
 #if os(iOS)
 /// Ask AI pill + Quick Capture circle for iPhone, sharing one row.
 ///

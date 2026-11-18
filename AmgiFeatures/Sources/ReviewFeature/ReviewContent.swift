@@ -187,6 +187,7 @@ struct ReviewContent: View {
                         Task { await session.refreshAfterEdit() }
                     }
                 }
+                .amgiSheetSize(.large)
             }
             .sheet(item: $destination.editTemplate) { target in
                 NavigationStack {
@@ -197,12 +198,14 @@ struct ReviewContent: View {
                         onSaved: { await session.refreshAfterEdit() }
                     )
                 }
+                .amgiSheetSize(.large)
             }
             .sheet(isPresented: Binding($destination.lookup)) {
                 if let lookupPopup {
                     lookupPopup.popup(query: lookupQuery.wrappedValue ?? "") {
                         destination = nil
                     }
+                    .amgiSheetSize(.form)
                 }
             }
         }

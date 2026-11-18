@@ -18,8 +18,11 @@ import AppKit
 /// - Back answer (blocks from the divider onward): 20pt regular.
 ///
 /// `<hr>` becomes a hairline; when the template lacks one, the split point
-/// is synthesized from the front text prefix (`resolvingBackAnswerSplit`). Only
-/// user-authored inline markup (`<b>/<i>` runs) adds emphasis.
+/// is synthesized from the front text prefix (`resolvingBackAnswerSplit`).
+/// User-authored inline markup — bold/italic, underline/strikethrough,
+/// sub/superscript, and inline colour/highlight — is parsed into semantic
+/// run attributes and resolved against the region font here
+/// (`resolvedForDisplay`).
 ///
 /// Conforms to `Equatable` so `.equatable()` at the call site can skip body
 /// evaluation when unrelated session fields invalidate the parent — closure
@@ -135,22 +138,108 @@ struct NativeCardView: View, Equatable {
         return index < answerStart
     }
 
-    private func textFont(isRecap: Bool) -> Font {
+    /// Typography of one region (front / recap / answer), decomposed so
+    /// sub/sup runs can derive scaled fonts from the base size. A `.font`
+    /// attribute on an `AttributedString` run overrides the view's
+    /// `.font(...)`, so concrete sizes are only ever computed here, where
+    /// the region size is known — the parser records semantics only.
+    private struct RegionTypography {
+        let size: CGFloat
+        let weight: Font.Weight
+
+        var font: Font { .system(size: size, weight: weight, design: .serif) }
+
+        /// Font for a sub/sup run `levels` deep: smaller glyphs, same face
+        /// and weight as the region.
+        func scaledFont(levels: Int) -> Font {
+            .system(size: size * CGFloat(pow(0.8, Double(abs(levels)))), weight: weight, design: .serif)
+        }
+
+        /// Baseline offset for a sub/sup run `levels` deep, proportional to
+        /// the region's base size: positive raises (sup), negative lowers.
+        func scriptOffset(levels: Int) -> CGFloat {
+            (levels > 0 ? 1 : -1) * 0.35 * size * CGFloat(abs(levels))
+        }
+    }
+
+    private func regionTypography(isRecap: Bool) -> RegionTypography {
         if !isAnswerSide {
-            return .system(size: 32, weight: .semibold, design: .serif)
+            return RegionTypography(size: 32, weight: .semibold)
         }
         // Recap (the front-side text) stays header-like — semibold, slightly
         // smaller than the front; the answer below the hairline is the only
         // normal-weight text.
         return isRecap
-            ? .system(size: 22, weight: .semibold, design: .serif)
-            : .system(size: 20, weight: .regular, design: .serif)
+            ? RegionTypography(size: 22, weight: .semibold)
+            : RegionTypography(size: 20, weight: .regular)
+    }
+
+    /// Resolves the parser's semantic run attributes into concrete
+    /// presentation attributes against this region's base font size:
+    /// sub/sup get a scaled font plus a proportional baseline offset, and
+    /// underline/strikethrough/colours become real attributes. Bold/italic
+    /// (`inlinePresentationIntent`) are baked into the run font here so the
+    /// result does not depend on how the view combines intent with a run
+    /// font.
+    private func resolvedForDisplay(_ attributed: AttributedString, region: RegionTypography) -> AttributedString {
+        var resolved = AttributedString()
+        for run in attributed.runs {
+            var piece = AttributedString(attributed[run.range])
+
+            var font = region.font
+            if let script = run[NativeCardAttribute.ScriptLevel.self], script != 0 {
+                font = region.scaledFont(levels: script)
+                piece.baselineOffset = region.scriptOffset(levels: script)
+            }
+            if let intent = run.inlinePresentationIntent {
+                if intent.contains(.stronglyEmphasized) { font = font.bold() }
+                if intent.contains(.emphasized) { font = font.italic() }
+            }
+            piece.font = font
+            piece.inlinePresentationIntent = nil
+
+            if run[NativeCardAttribute.Underline.self] == true { piece.swiftUI.underlineStyle = .single }
+            if run[NativeCardAttribute.Strikethrough.self] == true { piece.swiftUI.strikethroughStyle = .single }
+            if let hex = run[NativeCardAttribute.ForegroundColor.self] {
+                piece.foregroundColor = color(fromHex: hex)
+            }
+            if let hex = run[NativeCardAttribute.BackgroundColor.self] {
+                piece.backgroundColor = color(fromHex: hex)
+            }
+
+            resolved += piece
+        }
+        return resolved
+    }
+
+    /// The parser normalizes colours to `#rrggbb` / `#rrggbbaa`.
+    private func color(fromHex hex: String) -> Color {
+        let digits = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
+        guard let value = UInt64(digits, radix: 16) else { return .primary }
+        switch digits.count {
+        case 6:
+            return Color(
+                red: Double((value >> 16) & 0xFF) / 255,
+                green: Double((value >> 8) & 0xFF) / 255,
+                blue: Double(value & 0xFF) / 255
+            )
+        case 8:
+            return Color(
+                red: Double((value >> 24) & 0xFF) / 255,
+                green: Double((value >> 16) & 0xFF) / 255,
+                blue: Double((value >> 8) & 0xFF) / 255,
+                opacity: Double(value & 0xFF) / 255
+            )
+        default:
+            return .primary
+        }
     }
 
     @ViewBuilder
     private func blockView(_ block: NativeCardContent.Block, index: Int) -> some View {
         switch block {
         case .text(let attributed, let alignment):
+            let region = regionTypography(isRecap: isRecap(index))
             let textAlignment: TextAlignment = switch alignment {
             case .left: .leading
             case .center: .center
@@ -161,8 +250,8 @@ struct NativeCardView: View, Equatable {
             case .center: .center
             case .right: .trailing
             }
-            Text(attributed)
-                .font(textFont(isRecap: isRecap(index)))
+            Text(resolvedForDisplay(attributed, region: region))
+                .font(region.font)
                 .multilineTextAlignment(textAlignment)
                 .frame(maxWidth: .infinity, alignment: frameAlignment)
                 .foregroundStyle(palette.textPrimary)

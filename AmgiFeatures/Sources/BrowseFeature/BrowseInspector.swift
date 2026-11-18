@@ -27,6 +27,10 @@ import AppKit
 struct BrowsePreviewNav {
     let ids: [Int64]
     let currentID: Int64?
+    /// What one stepped-through item is called in the counter ("Note" in
+    /// notes mode, "Card" in cards mode) — the ids mean different things
+    /// per mode.
+    let itemNoun: String
     let onSelect: (Int64) async -> Void
 
     var currentIndex: Int? {
@@ -74,27 +78,16 @@ struct BrowseDetailTabs: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Tab", selection: $tab) {
-                ForEach(Tab.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .padding(8)
-            // ⌥⌘1 Edit, ⌥⌘2 Preview, ⌥⌘3 Info: reach the editor from the
-            // list without the pointer (desktop's "focus editor"). Plain ⌘1–5
-            // already switch the app's tabs.
-            .background {
-                ForEach(Array(Tab.allCases.enumerated()), id: \.element) { index, tab in
-                    Button(tab.localizedTitle) { self.tab = tab }
-                        .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: [.command, .option])
-                        .opacity(0)
-                        .accessibilityHidden(true)
-                }
-            }
-
+            #if !os(macOS)
+            // On macOS the switcher lives in the window toolbar's principal
+            // slot (centred) instead of a row of its own here.
+            tabPicker
+                .padding(8)
             Divider()
-
+            #endif
             content
         }
+        .background { tabShortcutButtons }
         .preference(key: AssistantScreenContextKey.self, value: note.map { [AssistantContext.note(id: $0.id.rawValue, deckID: deckID?.rawValue, fields: $0.flds)] } ?? [])
         .amgiScreenCanvas()
         .navigationTitle(tab == .edit ? "" : "Details")
@@ -104,19 +97,51 @@ struct BrowseDetailTabs: View {
         #endif
     }
 
+    /// Edit/Preview/Info switcher. The picker label is hidden: on macOS it
+    /// leaked as a lone "Tab" text to the left of the segmented control.
+    private var tabPicker: some View {
+        Picker("Tab", selection: $tab) {
+            ForEach(Tab.allCases, id: \.self) { Text($0.localizedTitle).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+    }
+
+    /// ⌥⌘1 Edit, ⌥⌘2 Preview, ⌥⌘3 Info: reach the editor from the
+    /// list without the pointer (desktop's "focus editor"). Plain ⌘1–5
+    /// already switch the app's tabs.
+    private var tabShortcutButtons: some View {
+        ForEach(Array(Tab.allCases.enumerated()), id: \.element) { index, tab in
+            Button(tab.localizedTitle) { self.tab = tab }
+                .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: [.command, .option])
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
+    }
+
     @ToolbarContentBuilder
     private var detailChrome: some ToolbarContent {
+        #if os(macOS)
+        // Clean toolbar: the segmented control centred, nothing else. No
+        // stray close "x" (it rendered top-left via `.primaryAction`) and no
+        // "Details" principal — while editing, the note editor contributes
+        // Cancel/Save trailing on its own.
+        ToolbarItem(placement: .principal) {
+            tabPicker
+        }
+        #else
         if tab == .edit {
             detailsPrincipalItem
         }
         if tab != .edit, onClose != nil {
             closeToolbarItem
         }
+        #endif
     }
 
+    #if os(iOS)
     @ToolbarContentBuilder
     private var detailsPrincipalItem: some ToolbarContent {
-        #if os(iOS)
         if #available(iOS 26.0, *) {
             ToolbarItem(placement: .principal) {
                 Text("Details")
@@ -131,18 +156,10 @@ struct BrowseDetailTabs: View {
                     .foregroundStyle(palette.textPrimary)
             }
         }
-        #else
-        ToolbarItem(placement: .principal) {
-            Text("Details")
-                .amgiFont(.bodyEmphasis)
-                .foregroundStyle(palette.textPrimary)
-        }
-        #endif
     }
 
     @ToolbarContentBuilder
     private var closeToolbarItem: some ToolbarContent {
-        #if os(iOS)
         if #available(iOS 26.0, *) {
             ToolbarItem(placement: .topBarTrailing) {
                 closeButton
@@ -153,11 +170,6 @@ struct BrowseDetailTabs: View {
                 closeButton
             }
         }
-        #else
-        ToolbarItem(placement: .primaryAction) {
-            closeButton
-        }
-        #endif
     }
 
     private var closeButton: some View {
@@ -172,6 +184,7 @@ struct BrowseDetailTabs: View {
         .accessibilityLabel(L10n.text("Close details"))
         .keyboardShortcut("w", modifiers: [.command, .option])
     }
+    #endif
 
     private var markState: Bool {
         note?.tags.split(separator: " ")
@@ -230,6 +243,9 @@ struct BrowseDetailTabs: View {
 struct CardPreviewPane: View {
     @Environment(\.palette) private var palette
     @Environment(\.colorScheme) private var colorScheme
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
     let cardId: CardID?
     var cardOrdinal: Int32 = 0
     var reloadToken = 0
@@ -279,6 +295,10 @@ struct CardPreviewPane: View {
         .onChange(of: backSideOnly) { _, new in
             showAnswer = new
         }
+        #if os(iOS)
+        // iPhone: even the stacked column would sit on Play Audio.
+        .preference(key: AssistantEntryPlacementKey.self, value: horizontalSizeClass == .compact ? .hidden : .standard)
+        #endif
     }
 
     private var previewHeader: some View {
@@ -295,7 +315,9 @@ struct CardPreviewPane: View {
                 Spacer(minLength: 8)
                 VStack(spacing: 4) {
                     if let idx = nav.currentIndex {
-                        Text(L10n.format("Card %lld of %lld", [idx + 1, nav.ids.count]))
+                        // The stepped-through ids are notes in notes mode and
+                        // cards in cards mode — name what is being counted.
+                        Text(L10n.format("%@ %lld of %lld", [nav.itemNoun, idx + 1, nav.ids.count]))
                             .amgiFont(.caption)
                             .foregroundStyle(palette.textSecondary)
                             .monospacedDigit()
@@ -940,6 +962,14 @@ private struct BrowseCardPreview: UIViewRepresentable {
     }
 
     func updateUIView(_ webView: WKWebView, context: Context) {
+        // SwiftUI calls this on every pass (layout churn included); each
+        // loadHTMLString restarts the page, so unconditional reloads kept
+        // the first paint blank for seconds. Load only on a real change
+        // (document or explicit replay).
+        guard wrapped != context.coordinator.lastLoadedDocument
+            || replayToken != context.coordinator.lastReplayToken else { return }
+        context.coordinator.lastLoadedDocument = wrapped
+        context.coordinator.lastReplayToken = replayToken
         webView.loadHTMLString(wrapped, baseURL: CardAssetPath.cardBaseURL)
     }
 
@@ -974,6 +1004,12 @@ private struct BrowseCardPreview: NSViewRepresentable {
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
+        // See the iOS variant: reload only when the document or the replay
+        // token actually changed, so layout passes don't restart the page.
+        guard wrapped != context.coordinator.lastLoadedDocument
+            || replayToken != context.coordinator.lastReplayToken else { return }
+        context.coordinator.lastLoadedDocument = wrapped
+        context.coordinator.lastReplayToken = replayToken
         webView.loadHTMLString(wrapped, baseURL: CardAssetPath.cardBaseURL)
     }
 
@@ -992,6 +1028,10 @@ private struct BrowseCardPreview: NSViewRepresentable {
 @MainActor
 final class BrowsePreviewAssetScheme: NSObject, WKURLSchemeHandler {
     private var tasks: [ObjectIdentifier: Task<Void, Never>] = [:]
+    /// Last document actually loaded, plus the replay token it was loaded
+    /// under — see `BrowseCardPreview.updateUIView`.
+    var lastLoadedDocument: String?
+    var lastReplayToken: Int = -1
     @Dependency(\.mediaClient) private var mediaClient
 
     func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {

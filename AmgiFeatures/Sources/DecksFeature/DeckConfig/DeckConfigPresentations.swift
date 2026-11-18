@@ -1,6 +1,7 @@
 import SwiftUI
 import SwiftNavigation
 import SwiftUINavigation
+import AmgiUI
 
 /// Drives every modal axis (alert + sheet) from `destination`. Sub-views own
 /// the alert title/actions/message rendering so this modifier stays a flat
@@ -42,6 +43,7 @@ struct DeckConfigPresentations: ViewModifier {
             }
             .sheet(item: $destination.sheet) { sheet in
                 DeckConfigSheetContent(sheet: sheet, onDismiss: onDismissSheet)
+                    .amgiSheetSize(.large)
             }
     }
 }

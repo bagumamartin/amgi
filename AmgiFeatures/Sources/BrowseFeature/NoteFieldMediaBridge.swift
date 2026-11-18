@@ -56,6 +56,7 @@ struct NoteFieldMediaBridge: ViewModifier {
                     showRecorder = false
                     if let url { Task { await importAudio(url) } }
                 }
+                .amgiSheetSize(.compact)
                 .presentationDetents([.medium])
             }
             .photosPicker(

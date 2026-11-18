@@ -55,14 +55,17 @@ struct DeckDecisionPresentation: ViewModifier {
                                 Task { await model.acknowledgeSavedSettings(target.item, target: target.target) }
                             }, onDismiss: { editor = nil })
                     }
+                    .amgiSheetSize(.large)
                 case .addCards:
                     AddNoteView(preselectedDeckId: target.deck.id) { editor = nil }
+                        .amgiSheetSize(.large)
                 case .suspendedCards:
                     BrowseView(deck: target.deck, initialFilter: "is:suspended",
                         requiredActivationID: target.target.scope.activationID,
                         onCardsRestored: {
                             Task { await model.acknowledgeChosenCards(target.item, target: target.target) }
                         })
+                        .amgiSheetSize(.large)
                 }
             }
             .alert(alertTitle, isPresented: Binding(
@@ -106,6 +109,7 @@ struct DeckDecisionPresentation: ViewModifier {
         #else
         content.sheet(item: $reviewDeck, onDismiss: reviewEnded) { deck in
             ReviewView(deckId: deck.id, onDismiss: { reviewDeck = nil })
+                .amgiSheetSize(.large)
         }
         #endif
     }

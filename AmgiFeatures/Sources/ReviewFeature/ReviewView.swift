@@ -85,6 +85,7 @@ package struct ReviewView: View {
                 onNoteSaved: { Task { await session.refreshAfterEdit() } }
             )
             .presentationDetents([.large])
+            .amgiSheetSize(.large)
         }
         .task {
             ReviewAudioSession.apply(playInSilent: playAudioInSilentMode)

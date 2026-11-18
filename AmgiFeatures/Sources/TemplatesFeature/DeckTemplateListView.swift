@@ -43,6 +43,7 @@ package struct DeckTemplateListView: View {
                     mode: .manager,
                     onSaved: { await model.loadTemplates() }
                 )
+                .amgiSheetSize(.large)
             }
             .modifier(DeckTemplateListAlerts(
                 showRenamePrompt: $showRenamePrompt,

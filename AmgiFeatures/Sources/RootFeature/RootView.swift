@@ -472,6 +472,7 @@ public struct RootView: View {
                     refreshID = UUID()
                 }
             )
+            .amgiSheetSize(.form)
         }
         .sheet(item: $pendingExport, onDismiss: {
             presentPendingImportIfPossible()
@@ -504,6 +505,7 @@ public struct RootView: View {
                     refreshID = UUID()
                 }
             )
+            .amgiSheetSize(.form)
         }
         .modifier(AssistantPresentation(request: $assistantSheet, onDismiss: { presentNavigationRequestIfPossible() }, onRoute: handleAssistantRoute, onOpenNote: handleAssistantNote))
         .fullScreenCover(item: $pendingReviewDeckId) { deckId in
@@ -522,6 +524,7 @@ public struct RootView: View {
                 presentPendingExportIfPossible()
                 presentNavigationRequestIfPossible()
             }
+            .amgiSheetSize(.large)
             .appEntityIdentifierIfAvailable(deckEntity.map { EntityIdentifier(for: $0) })
         }
         // Review presents the reader's dictionary popup without importing

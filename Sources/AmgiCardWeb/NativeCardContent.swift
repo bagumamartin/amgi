@@ -2,8 +2,17 @@ public import Foundation
 
 /// Structured content for the native card renderer (R11): the rendered HTML
 /// of an allowlist-simple card reduced to display blocks plus extracted audio
-/// file references. `CardComplexity` gates entry, so the parser only ever
-/// sees tags it understands; anything unrecognized is stripped.
+/// file references. `CardComplexity` gates entry via `NativeCardSupport`, so
+/// the parser only ever sees tags, attributes, and inline style properties it
+/// can render; anything unrecognized is stripped.
+///
+/// Inline formatting is recorded as *semantics* on the runs —
+/// `inlinePresentationIntent` for bold/italic and the custom
+/// `NativeCardAttribute` keys for underline, strikethrough, sub/sup script
+/// level, and colours (as normalized hex strings). Concrete fonts, baseline
+/// offsets, and `Color` values are resolved later by `NativeCardView`, which
+/// knows the region's base font size; a `.font` run attribute would override
+/// the view's `.font(...)`, so the parser must never bake in absolute sizes.
 public struct NativeCardContent: Sendable, Equatable {
     public enum NativeTextAlignment: Sendable, Equatable {
         case left
@@ -190,32 +199,59 @@ public struct NativeCardContent: Sendable, Equatable {
         }
 
         var blocks: [Block] = []
-        let ns = withoutSound as NSString
-        var cursor = 0
+        // Open tags accumulate on one shared stack across block boundaries,
+        // so a style on an outer <div> keeps applying to nested blocks and an
+        // unclosed <b> keeps its emphasis across a <br>, like in a browser.
+        var stack: [StyleFrame] = []
+        var current = AttributedString()
 
-        func flushText(upTo location: Int) {
-            let raw = ns.substring(with: NSRange(location: cursor, length: location - cursor))
-            if let text = parseInlineText(raw) {
-                blocks.append(.text(text, alignment: parseAlignment(raw)))
+        func flush() {
+            if let block = finishTextBlock(current, stack: stack) {
+                blocks.append(block)
             }
+            current = AttributedString()
         }
 
-        for match in boundaryRegex.matches(in: withoutSound, range: NSRange(location: 0, length: ns.length)) {
-            flushText(upTo: match.range.location)
-            cursor = match.range.location + match.range.length
-
-            let rawTag = ns.substring(with: match.range)
-            let tag = rawTag.lowercased()
-            if tag.hasPrefix("<hr") {
-                blocks.append(.divider)
-            } else if tag.hasPrefix("<img") {
-                if let src = imageSource(in: rawTag) {
-                    blocks.append(.image(filename: src))
+        for token in NativeCardSupport.tokenize(withoutSound) {
+            switch token {
+            case .text(let raw):
+                appendRun(decodeEntities(raw), stack: stack, into: &current)
+            case .tag(let tag):
+                switch tag.name {
+                case "hr":
+                    flush()
+                    blocks.append(.divider)
+                case "img":
+                    flush()
+                    if let src = tag.attributes["src"], !src.isEmpty {
+                        blocks.append(.image(filename: mediaFilename(from: src)))
+                    }
+                case "br":
+                    flush()
+                case let name where NativeCardSupport.blockTags.contains(name):
+                    if tag.isClosing {
+                        flush()
+                        // Close the block and everything opened inside it.
+                        if let index = stack.lastIndex(where: { $0.isBlock && $0.tagName == name }) {
+                            stack.removeSubrange(index...)
+                        }
+                    } else if !tag.isSelfClosing {
+                        flush()
+                        stack.append(StyleFrame(blockTag: tag))
+                    }
+                default:
+                    // Inline tags open/close frames on the shared stack.
+                    if tag.isClosing {
+                        if let index = stack.lastIndex(where: { !$0.isBlock && $0.tagName == tag.name }) {
+                            stack.removeSubrange(index...)
+                        }
+                    } else if !tag.isSelfClosing {
+                        stack.append(StyleFrame(inlineTag: tag))
+                    }
                 }
             }
-            // <br>, </div>, </p>, </center> are pure separators.
         }
-        flushText(upTo: ns.length)
+        flush()
 
         return NativeCardContent(blocks: blocks, audioFiles: audioFiles)
     }
@@ -223,50 +259,6 @@ public struct NativeCardContent: Sendable, Equatable {
     // MARK: - Regexes
 
     private static let soundRegex = try! NSRegularExpression(pattern: #"\[sound:([^\]]+)\]"#)
-
-    /// Block boundaries: standalone blocks (`<hr>`, `<img>`) and separators.
-    private static let boundaryRegex = try! NSRegularExpression(
-        pattern: #"<hr\s*/?>|<img\b[^>]*>|<br\s*/?>|</div>|</p>|</center>"#,
-        options: [.caseInsensitive]
-    )
-
-    /// Inline emphasis tags handled during text-run construction.
-    /// (`<u>` is allowlisted but renders plain — underline attributes need a
-    /// UI framework scope this Foundation-only module doesn't import.)
-    private static let inlineTagRegex = try! NSRegularExpression(
-        pattern: #"</?(b|strong|i|em)\b[^>]*>"#,
-        options: [.caseInsensitive]
-    )
-
-    private static let anyTagRegex = try! NSRegularExpression(pattern: #"<[^>]+>"#)
-
-    private static func parseAlignment(_ fragment: String) -> NativeTextAlignment {
-        let lower = fragment.lowercased()
-        if lower.contains("text-align: left")
-            || lower.contains("text-align:left")
-            || lower.contains("align=\"left\"")
-            || lower.contains("align='left'")
-        {
-            return .left
-        }
-        if lower.contains("text-align: right")
-            || lower.contains("text-align:right")
-            || lower.contains("align=\"right\"")
-            || lower.contains("align='right'")
-        {
-            return .right
-        }
-        return .center
-    }
-
-    private static func imageSource(in tag: String) -> String? {
-        let regex = try! NSRegularExpression(pattern: #"src\s*=\s*["']([^"']+)["']"#)
-        let ns = tag as NSString
-        guard let match = regex.firstMatch(in: tag, range: NSRange(location: 0, length: ns.length)) else {
-            return nil
-        }
-        return mediaFilename(from: ns.substring(with: match.range(at: 1)))
-    }
 
     /// Anki fields store a bare filename; WebView rewrite and some templates
     /// emit `amgi-asset://media/…` or a path. Native loading needs the last
@@ -290,61 +282,153 @@ public struct NativeCardContent: Sendable, Equatable {
 
     // MARK: - Inline text
 
-    /// Builds an `AttributedString` from an HTML fragment: `<b>/<strong>` and
-    /// `<i>/<em>` become presentation-intent runs, `<u>` underlines, all other
-    /// tags are stripped, and basic entities are decoded. Returns nil when the
-    /// fragment reduces to whitespace.
-    private static func parseInlineText(_ fragment: String) -> AttributedString? {
-        var result = AttributedString()
-        var boldDepth = 0
-        var italicDepth = 0
-
-        let ns = fragment as NSString
-        var cursor = 0
-
-        func appendRun(_ raw: String) {
-            let text = decodeEntities(strippingTags(raw))
-            guard !text.isEmpty else { return }
-            var run = AttributedString(text)
-            var intent: InlinePresentationIntent = []
-            if boldDepth > 0 { intent.insert(.stronglyEmphasized) }
-            if italicDepth > 0 { intent.insert(.emphasized) }
-            if !intent.isEmpty { run.inlinePresentationIntent = intent }
-            result += run
-        }
-
-        for match in inlineTagRegex.matches(in: fragment, range: NSRange(location: 0, length: ns.length)) {
-            appendRun(ns.substring(with: NSRange(location: cursor, length: match.range.location - cursor)))
-            cursor = match.range.location + match.range.length
-
-            let tag = ns.substring(with: match.range).lowercased()
-            let closing = tag.hasPrefix("</")
-            let delta = closing ? -1 : 1
-            let name = ns.substring(with: match.range(at: 1)).lowercased()
-            switch name {
-            case "b", "strong": boldDepth = max(0, boldDepth + delta)
-            case "i", "em": italicDepth = max(0, italicDepth + delta)
-            default: break
-            }
-        }
-        appendRun(ns.substring(from: cursor))
-
-        let plain = String(result.characters)
+    /// Finishes the text block accumulated so far: trims surrounding
+    /// whitespace and picks the innermost block tag's alignment (blocks
+    /// default to centered, matching Anki's default card CSS). Returns nil
+    /// when the block reduces to whitespace.
+    private static func finishTextBlock(_ attributed: AttributedString, stack: [StyleFrame]) -> Block? {
+        let plain = String(attributed.characters)
         let trimmed = plain.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
-        // Trim leading/trailing whitespace off the attributed result.
+        var result = attributed
         if let start = plain.range(of: trimmed) {
             let lower = result.index(result.startIndex, offsetByCharacters: plain.distance(from: plain.startIndex, to: start.lowerBound))
             let upper = result.index(lower, offsetByCharacters: trimmed.count)
-            return AttributedString(result[lower..<upper])
+            result = AttributedString(result[lower..<upper])
         }
-        return result
+
+        let alignment = stack.last(where: { $0.isBlock && $0.alignment != nil })?.alignment ?? .center
+        return .text(result, alignment: alignment)
     }
 
-    private static func strippingTags(_ text: String) -> String {
-        let range = NSRange(text.startIndex..., in: text)
-        return anyTagRegex.stringByReplacingMatches(in: text, range: range, withTemplate: "")
+    private static func appendRun(
+        _ text: String,
+        stack: [StyleFrame],
+        into result: inout AttributedString
+    ) {
+        guard !text.isEmpty else { return }
+        var run = AttributedString(text)
+
+        var intent: InlinePresentationIntent = []
+        if resolvedWeight(stack) { intent.insert(.stronglyEmphasized) }
+        if resolvedItalic(stack) { intent.insert(.emphasized) }
+        if !intent.isEmpty { run.inlinePresentationIntent = intent }
+
+        let script = stack.reduce(0) { $0 + $1.scriptDelta }
+        if script != 0 { run[NativeCardAttribute.ScriptLevel.self] = script }
+        if resolvedUnderline(stack) { run[NativeCardAttribute.Underline.self] = true }
+        if resolvedStrikethrough(stack) { run[NativeCardAttribute.Strikethrough.self] = true }
+        if let foreground = stack.reversed().first(where: { $0.foreground != nil })?.foreground {
+            run[NativeCardAttribute.ForegroundColor.self] = foreground
+        }
+        if let background = stack.reversed().first(where: { $0.background != nil })?.background {
+            run[NativeCardAttribute.BackgroundColor.self] = background
+        }
+
+        result += run
+    }
+
+    /// The nearest frame that specifies weight wins: an author
+    /// `font-weight` overrides an outer `<b>`, and `<b>`'s own UA weight in
+    /// turn beats an inherited value — close enough to the CSS cascade for
+    /// card markup.
+    private static func resolvedWeight(_ stack: [StyleFrame]) -> Bool {
+        for frame in stack.reversed() {
+            if let override = frame.weightOverride { return override }
+            if frame.elementBold { return true }
+        }
+        return false
+    }
+
+    private static func resolvedItalic(_ stack: [StyleFrame]) -> Bool {
+        for frame in stack.reversed() {
+            if let override = frame.italicOverride { return override }
+            if frame.elementItalic { return true }
+        }
+        return false
+    }
+
+    private static func resolvedUnderline(_ stack: [StyleFrame]) -> Bool {
+        for frame in stack.reversed() {
+            if let override = frame.underlineOverride { return override }
+            if frame.elementUnderline { return true }
+        }
+        return false
+    }
+
+    private static func resolvedStrikethrough(_ stack: [StyleFrame]) -> Bool {
+        for frame in stack.reversed() {
+            if let override = frame.strikeOverride { return override }
+            if frame.elementStrike { return true }
+        }
+        return false
+    }
+
+    /// One open tag's contribution to the runs inside it.
+    private struct StyleFrame {
+        let tagName: String
+        let isBlock: Bool
+
+        // Element-implied semantics.
+        var elementBold = false
+        var elementItalic = false
+        var elementUnderline = false
+        var elementStrike = false
+        var scriptDelta = 0
+
+        // Author style overrides (nil = not specified).
+        var weightOverride: Bool?
+        var italicOverride: Bool?
+        var underlineOverride: Bool?
+        var strikeOverride: Bool?
+        var foreground: String?
+        var background: String?
+
+        // Block-level only: text alignment.
+        var alignment: NativeTextAlignment?
+
+        init(inlineTag tag: NativeCardSupport.HTMLTag) {
+            tagName = tag.name
+            isBlock = false
+            switch tag.name {
+            case "b", "strong": elementBold = true
+            case "i", "em": elementItalic = true
+            case "u": elementUnderline = true
+            case "s", "strike", "del": elementStrike = true
+            case "sub": scriptDelta = -1
+            case "sup": scriptDelta = 1
+            default: break
+            }
+            let parsed = NativeCardSupport.parseInlineStyle(
+                tag.attributes["style"],
+                colorAttribute: tag.attributes["color"]
+            )
+            weightOverride = parsed.weightOverride
+            italicOverride = parsed.italicOverride
+            underlineOverride = parsed.underlineOverride
+            strikeOverride = parsed.strikeOverride
+            foreground = parsed.foreground
+            background = parsed.background
+        }
+
+        init(blockTag tag: NativeCardSupport.HTMLTag) {
+            tagName = tag.name
+            isBlock = true
+            let parsed = NativeCardSupport.parseInlineStyle(
+                tag.attributes["style"],
+                colorAttribute: nil
+            )
+            weightOverride = parsed.weightOverride
+            italicOverride = parsed.italicOverride
+            underlineOverride = parsed.underlineOverride
+            strikeOverride = parsed.strikeOverride
+            foreground = parsed.foreground
+            background = parsed.background
+            alignment = parsed.alignment ?? tag.attributes["align"].flatMap {
+                NativeCardSupport.alignment(from: $0)
+            }
+        }
     }
 
     private static func decodeEntities(_ text: String) -> String {

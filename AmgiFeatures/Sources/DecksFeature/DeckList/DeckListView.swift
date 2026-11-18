@@ -3,6 +3,9 @@ import AmgiAppCore
 import AmgiAppShared
 import AmgiTheme
 import AppIntents
+#if os(macOS)
+import AppKit
+#endif
 import AmgiUI
 import AnkiKit
 import AnkiClients
@@ -125,6 +128,25 @@ package struct DeckListView: View {
                 usesSplit = frame.width >= LibrarySplitMetrics.minimumSplitWidth
             }
             #endif
+            #if os(macOS)
+            // As on iPad at half screen: a window too narrow for sidebar,
+            // list, and detail side by side merges list and detail into
+            // one stack beside the sidebar. Keyed on the window's frame, not
+            // this view's: the two arrangements lay out at different widths
+            // in the same window, so measuring the view flipped between them
+            // on every pass once the sidebar was toggled — a layout loop that
+            // grew memory until the app was killed. The gap between the two
+            // thresholds keeps a window resized onto the line from flickering.
+            .background(WindowWidthReader { width in
+                if usesSplit == true, width < LibrarySplitMetrics.macStackWidth {
+                    usesSplit = false
+                } else if usesSplit != true, width >= LibrarySplitMetrics.macSplitWidth {
+                    usesSplit = true
+                } else if usesSplit == nil {
+                    usesSplit = false
+                }
+            })
+            #endif
             .onChange(of: usesSplit) { old, new in
                 carrySelection(from: old, to: new)
             }
@@ -135,16 +157,19 @@ package struct DeckListView: View {
                     decisionReview = nil
                     show(deck)
                 })
+                .amgiSheetSize(.form)
             }
             .sheet(isPresented: $showCreateSheet) {
                 CreateDeckSheet {
                     showCreateSheet = false
                 }
+                .amgiSheetSize(.compact)
             }
             .sheet(item: $renameTarget) { row in
                 RenameDeckSheet(deckId: DeckID(row.id), currentName: row.fullName) {
                     renameTarget = nil
                 }
+                .amgiSheetSize(.compact)
             }
             .deckImport(isPresented: $showImport)
             // Keyed on the store's generation: any Invalidation (deck mutation,
@@ -158,7 +183,19 @@ package struct DeckListView: View {
     @ViewBuilder
     private var arrangement: some View {
         #if os(macOS)
-        splitArrangement
+        if usesSplit == false {
+            if let sidebar {
+                NavigationSplitView(columnVisibility: $macColumns) {
+                    sidebar
+                } detail: {
+                    stackArrangement
+                }
+            } else {
+                stackArrangement
+            }
+        } else {
+            splitArrangement
+        }
         #else
         switch usesSplit {
         case .some(true): splitArrangement
@@ -170,7 +207,7 @@ package struct DeckListView: View {
 
     private var isSplit: Bool {
         #if os(macOS)
-        true
+        usesSplit != false
         #else
         usesSplit == true
         #endif
@@ -225,7 +262,7 @@ package struct DeckListView: View {
                 .environment(\.amgiOnHeadingScrolledAway) { listHeadingAway = $0 }
                 .toolbar(removing: .title)
         ), true)
-        .navigationSplitViewColumnWidth(LibrarySplitMetrics.listWidth)
+        .splitListColumnWidth()
         .animation(AmgiMotion.standard, value: listHeadingAway)
     }
 
@@ -238,6 +275,9 @@ package struct DeckListView: View {
                 .toolbar(removing: .title)
                 .toolbar { detailToolbar }
         }
+        // A floor so the Today tiles are never clipped; a narrower window
+        // switches to the single stack (`macSplitWidth`).
+        .navigationSplitViewColumnWidth(min: LibrarySplitMetrics.macDetailMinWidth, ideal: 520)
         .environment(\.amgiPageIsPane, true)
         .environment(\.amgiOnHeadingScrolledAway) { deckHeadingAway = $0 }
         .id(detail.columnSelection)
@@ -676,6 +716,48 @@ package struct DeckListView: View {
     }
 }
 
+#if os(macOS)
+/// Reports the hosting window's width, now and on every resize. The window's
+/// frame only changes when the person resizes it, never because the content
+/// changed arrangement, so a choice made from it can't feed back into itself.
+private struct WindowWidthReader: NSViewRepresentable {
+    let onChange: (CGFloat) -> Void
+
+    func makeNSView(context: Context) -> ReaderView { ReaderView() }
+
+    func updateNSView(_ view: ReaderView, context: Context) {
+        view.onChange = onChange
+    }
+
+    final class ReaderView: NSView {
+        var onChange: ((CGFloat) -> Void)?
+        private var observer: NSObjectProtocol?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let observer { NotificationCenter.default.removeObserver(observer) }
+            observer = nil
+            guard let window else { return }
+            observer = NotificationCenter.default.addObserver(
+                forName: NSWindow.didResizeNotification, object: window, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.report() }
+            }
+            report()
+        }
+
+        private func report() {
+            guard let width = window?.frame.width else { return }
+            onChange?(width.rounded())
+        }
+
+        isolated deinit {
+            if let observer { NotificationCenter.default.removeObserver(observer) }
+        }
+    }
+}
+#endif
+
 #if os(iOS)
 /// The iPad panes' leading bar item with the app sidebar open: one
 /// fixed-width item spanning the list pane, the list's tools at its end.
@@ -755,10 +837,30 @@ private enum LibraryDetail: Hashable {
 }
 
 enum LibrarySplitMetrics {
+    /// The window width below which the iPad split collapses to a stack:
     /// iPad landscape with the app sidebar open is about 874pt; portrait
-    /// with the tab bar is 834pt and keeps the stack.
+    /// with the tab bar is 834pt and keeps the stack. With the 430pt list
+    /// the threshold still leaves a 430pt detail pane — iPhone width, still
+    /// usable — so the old value holds.
     static let minimumSplitWidth: CGFloat = 860
-    static let listWidth: CGFloat = 360
+    /// macOS: the detail (Today / deck) column's floor — an iPhone-wide pane.
+    static let macDetailMinWidth: CGFloat = 380
+    /// macOS: below this window width list and detail merge into one stack.
+    /// A default sidebar (~220pt) plus the list and detail floors, with
+    /// slack so the window can actually get narrower than the threshold.
+    static let macSplitWidth: CGFloat = 220 + SplitListColumnMetrics.macMinWidth + macDetailMinWidth + 70
+    /// macOS: a split window goes back to the stack below this, a little
+    /// under `macSplitWidth`, so the two never trade places at one width.
+    static let macStackWidth: CGFloat = macSplitWidth - 40
+    #if os(iOS)
+    /// The list pane's width: the shared screen-scaled metric from AmgiUI
+    /// (430pt on iPads whose screen short side reaches 820pt, less on smaller
+    /// ones). iPhone keeps the legacy fixed width for its wide-landscape split.
+    @MainActor
+    static var listWidth: CGFloat {
+        SplitListColumnMetrics.currentListWidth ?? 360
+    }
+    #endif
     /// The list's bar actions stop this far short of the pane edge.
     static let barEdgeInset: CGFloat = 16
     /// Where the iPad bar starts its first leading item, from the screen

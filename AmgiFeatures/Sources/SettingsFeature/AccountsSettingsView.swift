@@ -61,11 +61,13 @@ package struct AccountsSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: Binding($destination.add)) {
             addProfileSheet
+                .amgiSheetSize(.compact)
         }
         .sheet(item: $iconEditorAccount) { account in
             ProfileIconEditorSheet(account: account) {
                 iconEditorAccount = nil
             }
+            .amgiSheetSize(.compact)
         }
         .alert(
             "Delete \(pendingDelete?.displayName ?? "")?",

@@ -144,12 +144,15 @@ struct PDFReaderView: View {
         .sheet(isPresented: $isContentsSheetPresented) {
             contentsSheet
                 .presentationDetents([.large])
+                .amgiSheetSize(.form)
         }
         .sheet(isPresented: $isStyleSheetPresented) {
             ReaderStyleSheet(isPDF: true)
+                .amgiSheetSize(.compact)
         }
         .sheet(isPresented: lookupSheetPresented) {
             lookupPopupContent
+                .amgiSheetSize(.form)
         }
         .overlay(alignment: .bottom) {
             if case .ready = model.state, hasRestoredInitialPage {
@@ -158,6 +161,7 @@ struct PDFReaderView: View {
         }
         .sheet(item: editingDraftSheet) { item in
             ReaderCardDraftSheet(draftID: item.id, session: cards, onGoTo: goTo)
+                .amgiSheetSize(.form)
         }
         .sheet(item: $cards.openedNote) { opened in
             NoteEditingDestinationView(
@@ -165,6 +169,7 @@ struct PDFReaderView: View {
                 embedInNavigationStack: true,
                 onSave: { cards.openedNote = nil }
             )
+            .amgiSheetSize(.large)
         }
         .sensoryFeedback(.success, trigger: cards.savedCount)
         .sensoryFeedback(.impact(weight: .light), trigger: cards.clippedCount)

@@ -41,6 +41,7 @@ struct ReaderCollectionView: View {
                 onRelink: { url in try await library.relinkAndReload(bookID: target.id, to: url) },
                 onDismiss: { repairTarget = nil }
             )
+            .amgiSheetSize(.compact)
         }
     }
 

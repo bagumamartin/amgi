@@ -1,4 +1,5 @@
 import AmgiReader
+import AmgiUI
 import SwiftUI
 
 /// The prompts a library item's menu can open: Move to…, Rename, Remove a
@@ -45,6 +46,7 @@ private struct LibraryPromptsModifier: ViewModifier {
                 if let library {
                     MoveToCollectionSheet(item: target.ref)
                         .environment(library)
+                        .amgiSheetSize(.compact)
                 }
             }
             .alert(

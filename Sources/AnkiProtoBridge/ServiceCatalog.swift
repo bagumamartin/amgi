@@ -168,6 +168,7 @@ enum ConfigMethod {
     static let getConfigJson: UInt32 = 0
     static let setConfigJsonNoUndo: UInt32 = 2
     static let removeConfig: UInt32 = 3
+    static let setConfigBool: UInt32 = 6
 }
 
 /// BackendSyncService (1). syncMedia=0, abortMediaSync=1,

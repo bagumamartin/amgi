@@ -72,6 +72,7 @@ package struct QuickCaptureView: View {
             #if os(macOS)
             .sheet(isPresented: $showMacCamera) {
                 MacQuickCamera(onPhoto: { data in Task { await insertPhoto(data) } }, onChooseFile: { editing.pendingMediaSource = .files })
+                    .amgiSheetSize(.form)
             }
             #endif
             .task { await prepare() }

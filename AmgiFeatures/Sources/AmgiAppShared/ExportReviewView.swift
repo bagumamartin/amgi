@@ -61,10 +61,6 @@ package struct ExportReviewView: View {
             model.handleSaveResult(result)
         }
         .onDisappear { model.cleanup() }
-        #if os(macOS)
-        .frame(minWidth: 560, idealWidth: 640, minHeight: 520)
-        .presentationSizing(.fitted)
-        #endif
     }
 
     @ToolbarContentBuilder

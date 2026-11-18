@@ -94,6 +94,7 @@ package struct OnboardingView: View {
             LoginSheet(isPresented: $showLogin) {
                 Task { await coordinator.startSync() }
             }
+            .amgiSheetSize(.compact)
         }
     }
 

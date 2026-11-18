@@ -47,8 +47,6 @@ struct ServerSetupSheet: View {
             }
             #if os(macOS)
             .formStyle(.grouped)
-            .frame(minWidth: 360, idealWidth: 420, maxWidth: 540)
-            .presentationSizing(.fitted)
             #endif
             .navigationTitle("Server Setup")
             .navigationBarTitleDisplayMode(.inline)

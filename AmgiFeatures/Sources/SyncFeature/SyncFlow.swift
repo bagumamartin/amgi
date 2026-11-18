@@ -1,5 +1,6 @@
 package import SwiftUI
 import AmgiAppShared
+import AmgiUI
 import Dependencies
 
 /// The whole sync flow behind one modifier: the trigger (published as
@@ -34,6 +35,7 @@ private struct SyncFlowModifier: ViewModifier {
                 SyncSheet(isPresented: $showSheet)
                     .presentationDetents([.fraction(0.7), .large])
                     .presentationDragIndicator(.visible)
+                    .amgiSheetSize(.compact)
             }
             .onChange(of: SyncToastController.needsAttention(coordinator.state)) { _, needs in
                 if needs { showSheet = true }

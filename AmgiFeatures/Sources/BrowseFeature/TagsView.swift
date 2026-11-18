@@ -48,7 +48,7 @@ package struct TagsView: View {
             .navigationTitle(navigationTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .primaryAction) {
                     Button("Add Tag", systemImage: "plus") { destination = .addTag("") }
                 }
             }
@@ -115,6 +115,7 @@ package struct TagsView: View {
         content
             .sheet(isPresented: Binding($destination.addTag)) {
                 addTagSheet
+                    .amgiSheetSize(.compact)
             }
             .alert(
                 "Delete Tag?",
@@ -221,12 +222,14 @@ package struct TagsView: View {
                 }
             }
             .scrollContentBackground(.hidden)
+            .amgiSheetFormStyle()
             .background(palette.background)
             .navigationTitle("New Tag")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { destination = nil }
+                        .keyboardShortcut(.cancelAction)
                 }
             }
         }

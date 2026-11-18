@@ -2,6 +2,7 @@ import SwiftUI
 import AnkiKit
 import AmgiIcons
 import AmgiTheme
+import AmgiUI
 import AnkiClients
 import Dependencies
 
@@ -47,9 +48,7 @@ struct DeckIconSection: View {
                 // "Automatic" action (nil) resumes it.
                 iconManuallySet = (picked != nil)
             }
-            #if os(macOS)
-            .frame(minWidth: 540, minHeight: 520)
-            #endif
+            .amgiSheetSize(.form)
         }
         .task(id: autoSuggestKey) {
             guard !iconManuallySet else { return }

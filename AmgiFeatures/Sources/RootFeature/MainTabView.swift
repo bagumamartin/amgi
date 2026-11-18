@@ -68,6 +68,7 @@ struct MainTabView: View {
     let onOpenAssistant: @MainActor ([AssistantContext]) -> Void
     var assistantIsPresented = false
     @State private var screenContext: [AssistantContext] = []
+    @State private var entryPlacement: AssistantEntryPlacement = .standard
     @State private var captureKind: QuickCaptureKind?
     @State private var showsCaptureOptions = false
     @State private var captureRowFrame: CGRect = .zero
@@ -169,7 +170,11 @@ struct MainTabView: View {
         .overlay(alignment: .bottomTrailing) {
             // Readers own this corner — their menu, card dock, and their own
             // Ask AI button live there — so the whole entry steps aside.
-            if usesFloatingEntry && !assistantIsPresented && !screenContext.isReader {
+            if !assistantIsPresented && !screenContext.isReader && browseEntryPlacement == .assistantOnly {
+                AssistantOnlyEntry(openAssistant: openAssistant)
+                    .padding(20)
+            } else if usesFloatingEntry && !assistantIsPresented && !screenContext.isReader
+                        && browseEntryPlacement == .standard {
                 #if os(iOS)
                 FloatingAssistantEntry(
                     openAssistant: openAssistant,
@@ -187,8 +192,9 @@ struct MainTabView: View {
         }
         .environment(\.assistantOpener, AssistantOpener(onOpenAssistant))
         .onPreferenceChange(AssistantScreenContextKey.self) { screenContext = $0 }
+        .onPreferenceChange(AssistantEntryPlacementKey.self) { entryPlacement = $0 }
         .onAppear { sceneActions.presentSettings = { accountDestination = .settings } }
-        .sheet(item: $captureKind) { QuickCaptureView(kind: $0) }
+        .sheet(item: $captureKind) { QuickCaptureView(kind: $0).amgiSheetSize(.form) }
         .onChange(of: selection) { oldValue, newValue in
             screenContext = []
             showsCaptureOptions = false
@@ -278,6 +284,12 @@ struct MainTabView: View {
         }
     }
 
+    /// Browse's placement while Browse is showing; everywhere else the
+    /// standard entry, whatever a kept-alive Browse tab last published.
+    private var browseEntryPlacement: AssistantEntryPlacement {
+        selection == .browse ? entryPlacement : .standard
+    }
+
     private var usesFloatingEntry: Bool {
         #if os(macOS)
         true
@@ -329,7 +341,8 @@ struct MainTabView: View {
         .tabViewStyle(.sidebarAdaptable)
         .defaultAdaptableTabBarPlacement(.sidebar)
         .tabBarMinimizeBehavior(.onScrollDown)
-        .assistantEntryAccessory(isEnabled: horizontalSizeClass == .compact && !screenContext.isReader) {
+        .assistantEntryAccessory(isEnabled: horizontalSizeClass == .compact && !screenContext.isReader
+                                 && browseEntryPlacement == .standard) {
             AssistantEntryRow(
                 openAssistant: openAssistant,
                 showsCapture: $showsCaptureOptions,

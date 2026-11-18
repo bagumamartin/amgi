@@ -101,9 +101,13 @@ package struct NoteEditorView: View {
             .keyboardShortcut(.defaultAction)
             .disabled(model.isSaving || showSavedConfirmation || !model.hasUnsavedChanges)
         }
+        // The inspector close "x" is iOS-only: on macOS it rendered as a
+        // stray top-left button next to Cancel/Save in the detail toolbar.
+        #if os(iOS)
         if inspectorChrome, onClose != nil {
             closeToolbarItem
         }
+        #endif
     }
 
     private var inspectorChrome: Bool { principalTitle != nil }
@@ -124,9 +128,9 @@ package struct NoteEditorView: View {
         #endif
     }
 
+    #if os(iOS)
     @ToolbarContentBuilder
     private var closeToolbarItem: some ToolbarContent {
-        #if os(iOS)
         if #available(iOS 26.0, *) {
             ToolbarItem(placement: .topBarTrailing) {
                 closeButton
@@ -137,11 +141,6 @@ package struct NoteEditorView: View {
                 closeButton
             }
         }
-        #else
-        ToolbarItem(placement: .automatic) {
-            closeButton
-        }
-        #endif
     }
 
     private var closeButton: some View {
@@ -155,6 +154,7 @@ package struct NoteEditorView: View {
         .help("Close")
         .accessibilityLabel("Close details")
     }
+    #endif
 
     private func cancel() {
         model.revertToCommitted()
@@ -320,8 +320,6 @@ struct NoteEditorContent: View {
         }
         #if os(macOS)
         .formStyle(.grouped)
-        .frame(minWidth: 360, idealWidth: 460, maxWidth: 640)
-        .presentationSizing(.fitted)
         #endif
         .task(id: model.fieldValues.first) {
             await model.refreshDuplicateWarning()

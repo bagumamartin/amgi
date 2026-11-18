@@ -40,8 +40,6 @@ struct CreateDeckSheet: View {
             }
             #if os(macOS)
             .formStyle(.grouped)
-            .frame(minWidth: 340, idealWidth: 400, maxWidth: 520)
-            .presentationSizing(.fitted)
             #endif
             .navigationTitle("New Deck")
             .navigationBarTitleDisplayMode(.inline)

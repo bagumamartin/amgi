@@ -267,8 +267,6 @@ struct AddNoteContent: View {
         }
         #if os(macOS)
         .formStyle(.grouped)
-        .frame(minWidth: 360, idealWidth: 460, maxWidth: 640)
-        .presentationSizing(.fitted)
         #endif
     }
 }

@@ -66,11 +66,13 @@ struct BatchTagSheet: View {
             .navigationTitle("Add tags to \(noteIDs.count) note\(noteIDs.count == 1 ? "" : "s")")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .confirmationAction) {
                     Button("Apply") { apply() }
+                        .keyboardShortcut(.defaultAction)
                         .disabled(checkedTags.isEmpty || model.isApplying)
                 }
             }

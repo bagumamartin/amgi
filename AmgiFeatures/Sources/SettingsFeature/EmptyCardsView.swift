@@ -58,11 +58,13 @@ struct EmptyCardsView: View {
             NoteEditingDestinationView(note: note, embedInNavigationStack: true) {
                 Task { await load() }
             }
+            .amgiSheetSize(.large)
         }
         .fullScreenCover(item: $destination.editImageOcclusion) { note in
             NoteEditingDestinationView(note: note, embedInNavigationStack: true) {
                 Task { await load() }
             }
+            .amgiSheetSize(.document)
         }
     }
 

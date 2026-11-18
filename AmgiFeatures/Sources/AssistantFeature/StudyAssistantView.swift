@@ -169,18 +169,20 @@ struct AssistantChatView: View {
         .background(palette.surface)
         .animation(AmgiMotion.quick, value: engine.contexts)
         .animation(AmgiMotion.quick, value: engine.attachments)
-        .sheet(isPresented: $showHistory) { AssistantHistory(engine: engine) }
-        .sheet(isPresented: $showContextPicker) { AssistantContextPicker(engine: engine) }
-        .sheet(isPresented: $showConnections) { AssistantConnectionsSheet() }
+        .sheet(isPresented: $showHistory) { AssistantHistory(engine: engine).amgiSheetSize(.form) }
+        .sheet(isPresented: $showContextPicker) { AssistantContextPicker(engine: engine).amgiSheetSize(.compact) }
+        .sheet(isPresented: $showConnections) { AssistantConnectionsSheet().amgiSheetSize(.form) }
         .modifier(ChatGPTPlanWelcome(store: engine.providers))
-        .sheet(item: $previewSource) { AssistantSourcePreview(source: $0, profile: engine.profile) }
+        .sheet(item: $previewSource) { AssistantSourcePreview(source: $0, profile: engine.profile).amgiSheetSize(.form) }
         .sheet(item: Binding(get: { engine.pendingDraft }, set: { if $0 == nil { engine.resolveReview(nil) } })) { draft in
             AssistantFlashcardReview(draft: draft) { engine.resolveReview($0) }
                 .interactiveDismissDisabled()
+                .amgiSheetSize(.form)
         }
         .sheet(item: Binding(get: { engine.pendingFix }, set: { if $0 == nil { engine.resolveFix(nil) } })) { draft in
             AssistantNoteFixReview(draft: draft) { engine.resolveFix($0) }
                 .interactiveDismissDisabled()
+                .amgiSheetSize(.form)
         }
         .alert("Rename chat", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Title", text: $newTitle)

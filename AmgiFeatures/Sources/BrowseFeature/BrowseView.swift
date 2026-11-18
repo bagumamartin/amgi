@@ -164,10 +164,22 @@ package struct BrowseView: View {
             // Select-mode batch actions live on the bottom bar. Hide the tab
             // bar so it cannot cover them (Mail hides its tab bar in Edit).
             .toolbarVisibility(
-                selectionState.isSelectMode ? .hidden : .automatic,
+                selectionState.isSelectMode || hidesTabBarBelowLanding ? .hidden : .automatic,
                 for: .tabBar
             )
             #endif
+            .preference(key: AssistantEntryPlacementKey.self, value: assistantEntryPlacement)
+    }
+
+    /// Ask AI alone, without Quick Capture, wherever Browse's own bottom
+    /// controls could meet the entry: iPad and Mac, and the iPhone screens
+    /// below the landing (no tab bar, so no accessory row there).
+    private var assistantEntryPlacement: AssistantEntryPlacement {
+        #if os(iOS)
+        horizontalSizeClass == .compact && !hidesTabBarBelowLanding ? .standard : .assistantOnly
+        #else
+        .assistantOnly
+        #endif
     }
 
     /// Each layer of this screen — chrome, layout, the three split columns —
@@ -339,9 +351,10 @@ package struct BrowseView: View {
                 #if os(iOS)
                 preferredColumn = .detail
                 #endif
-            }
+            },
+            onRequestColumns: { activeSheet = .columns }
         )
-        .navigationSplitViewColumnWidth(min: 300, ideal: 400)
+        .splitListColumnWidth()
         .navigationTitle(sourceTitle)
         .navigationBarTitleDisplayMode(.inline)
         #if os(iOS)
@@ -395,7 +408,9 @@ package struct BrowseView: View {
         let current: Int64? = model.mode == .cards
             ? model.focusedCardID?.rawValue
             : model.focusedNoteID
-        return BrowsePreviewNav(ids: ids, currentID: current) { next in
+        // In notes mode the stepped-through ids are notes, not cards.
+        let itemNoun = model.mode == .cards ? L10n.text("Card") : L10n.text("Note")
+        return BrowsePreviewNav(ids: ids, currentID: current, itemNoun: itemNoun) { next in
             if model.mode == .cards {
                 await model.focus(cardID: next)
             } else {
@@ -445,6 +460,19 @@ package struct BrowseView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// iPhone: the tab bar belongs to Browse's landing screen (the source
+    /// list) only. Screens pushed below it — a deck's notes, a note's
+    /// details — hide it, as Mail and Notes do, so their own bottom
+    /// controls never sit under it. Decided here, on the whole split: the
+    /// collapsed split ignores a tab-bar visibility set inside a column.
+    private var hidesTabBarBelowLanding: Bool {
+        #if os(iOS)
+        horizontalSizeClass == .compact && preferredColumn != .sidebar
+        #else
+        false
+        #endif
     }
 
     // MARK: - Titles & search chrome
@@ -772,12 +800,15 @@ package struct BrowseView: View {
             AddNoteView {
                 Task { await model.performSearch() }
             }
+            .amgiSheetSize(.large)
         }
         .sheet(isPresented: $showDrafts) {
             NoteDraftsView(deckIDs: model.activeDeck.map { [$0.id.rawValue] })
+                .amgiSheetSize(.form)
         }
         .sheet(isPresented: $showAddImageOcclusion) {
             AddImageOcclusionNoteView { Task { await model.performSearch() } }
+                .amgiSheetSize(.form)
         }
         .sheet(isPresented: $showTagSheet) {
             BatchTagSheet(
@@ -794,6 +825,7 @@ package struct BrowseView: View {
                     await model.performSearch()
                 }
             }
+            .amgiSheetSize(.compact)
         }
         .sheet(isPresented: $showTagsManager) {
             NavigationStack {
@@ -804,12 +836,28 @@ package struct BrowseView: View {
                         }
                     }
             }
+            .amgiSheetSize(.form)
         }
         .sheet(item: Binding<Sheet?>(
             get: { activeSheet },
             set: { activeSheet = $0 }
         )) { sheet in
             sheetBody(sheet)
+                .amgiSheetSize(Self.sheetSize(for: sheet))
+        }
+    }
+
+    /// macOS sheet size class per batch-action sheet.
+    private static func sheetSize(for sheet: Sheet) -> AmgiSheetSize {
+        switch sheet {
+        case .noteChecker, .findDuplicates:
+            return .large
+        case .findReplace, .copyNote, .changeNotetype, .filteredDeck, .columns, .savedSearchManage:
+            return .form
+        case .changeDeck, .setDueDate, .reposition, .removeTags, .forget:
+            return .compact
+        case .export, .previewNav:
+            return .form
         }
     }
 
@@ -1033,50 +1081,68 @@ package struct BrowseView: View {
 
     @ToolbarContentBuilder
     private var listDefaultTrailingItems: some ToolbarContent {
-        // Every toolbar item's content is erased to `AnyView`: unerased, the
-        // toolbar's generic type nests every menu, section and button, and
-        // resolving that metadata recursed deep enough to overflow the iPad's
-        // main-thread stack on navigating to Browse (the Mac's larger stack
-        // hid it).
+        // On iPad every toolbar item's content is erased to `AnyView`:
+        // unerased, the toolbar's generic type nests every menu, section
+        // and button, and resolving that metadata recursed deep enough to
+        // overflow the iPad's main-thread stack on navigating to Browse
+        // (the Mac's larger stack hid it). On macOS the concrete `Menu`
+        // must stay: a type-erased Menu in a toolbar misroutes item taps
+        // (clicking "Add Note" ran "Add Image Occlusion").
         ToolbarItem(placement: .topBarTrailing) {
-            AnyView(Menu {
-                Button("Add Note") { showAddNote = true }
-                Button("Add Image Occlusion") { showAddImageOcclusion = true }
-                Divider()
-                Button("Import…", systemImage: "square.and.arrow.down") {
-                    showImportPicker = true
-                }
-            } label: {
-                Image(systemName: "plus")
-            }
-            .accessibilityLabel("Add or import"))
+            #if os(iOS)
+            AnyView(addMenu)
+            #else
+            addMenu
+            #endif
         }
         ToolbarItem(placement: .topBarTrailing) {
-            AnyView(Menu {
-                Section {
-                    Button {
-                        Task { await model.undoLast() }
-                    } label: {
-                        Label(model.undoMenuTitle, systemImage: "arrow.uturn.backward")
-                    }
-                    .disabled(!model.canUndo)
-                    .keyboardShortcut("z", modifiers: .command)
-                    Button {
-                        Task { await model.redoLast() }
-                    } label: {
-                        Label(model.redoMenuTitle, systemImage: "arrow.uturn.forward")
-                    }
-                    .disabled(!model.canRedo)
-                    .keyboardShortcut("z", modifiers: [.command, .shift])
-                }
-                toolsSection
-                selectionSection
-                saveSearchSection
-            } label: {
-                Image(systemName: "ellipsis")
-            }
-            .accessibilityLabel("Browse tools"))
+            #if os(iOS)
+            AnyView(toolsMenu)
+            #else
+            toolsMenu
+            #endif
         }
+    }
+
+    private var addMenu: some View {
+        Menu {
+            Button("Add Note") { showAddNote = true }
+            Button("Add Image Occlusion") { showAddImageOcclusion = true }
+            Divider()
+            Button("Import…", systemImage: "square.and.arrow.down") {
+                showImportPicker = true
+            }
+        } label: {
+            Image(systemName: "plus")
+        }
+        .accessibilityLabel("Add or import")
+    }
+
+    private var toolsMenu: some View {
+        Menu {
+            Section {
+                Button {
+                    Task { await model.undoLast() }
+                } label: {
+                    Label(model.undoMenuTitle, systemImage: "arrow.uturn.backward")
+                }
+                .disabled(!model.canUndo)
+                .keyboardShortcut("z", modifiers: .command)
+                Button {
+                    Task { await model.redoLast() }
+                } label: {
+                    Label(model.redoMenuTitle, systemImage: "arrow.uturn.forward")
+                }
+                .disabled(!model.canRedo)
+                .keyboardShortcut("z", modifiers: [.command, .shift])
+            }
+            toolsSection
+            selectionSection
+            saveSearchSection
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .accessibilityLabel("Browse tools")
     }
 
     @ViewBuilder

@@ -214,6 +214,9 @@ final class BrowseModel {
     /// Engine-rendered browser rows keyed by result id. Cell order follows
     /// the active column set; populated lazily alongside record hydration.
     private(set) var browserRows: [Int64: BrowserRowData] = [:]
+    /// Bumped whenever the engine's row setup (mode or active columns)
+    /// changes, so the Table re-requests rows that failed under the old one.
+    private(set) var browserRowsEpoch = 0
     /// Catalog of engine columns (`AllBrowserColumns`) for the column picker.
     private(set) var browserColumns: [BrowserColumnSpec] = []
     /// The active, ordered column specs for the current mode. Keeping this
@@ -1930,6 +1933,36 @@ final class BrowseModel {
 
     // MARK: - Engine columns / rows (P2)
 
+    /// Table header click → the Sort menu's (column, direction) pair. A new
+    /// column takes the engine's default direction for it; re-clicking the
+    /// active column flips direction, like the Sort menu's direction toggle.
+    /// Nil when the column is not sortable in this mode, or when its key has
+    /// no `SortOrder` mapping (the Sort menu offers only mapped columns).
+    /// Pure value mapping, so `nonisolated`: unit-testable off the main actor.
+    nonisolated static func sortAction(
+        for column: BrowserColumnSpec,
+        mode: Mode,
+        current: SortOrder,
+        currentReverse: Bool
+    ) -> (order: SortOrder, reverse: Bool)? {
+        let sorting = mode == .notes ? column.notesSorting : column.cardsSorting
+        guard sorting != .none, let order = SortOrder(rawValue: column.key) else { return nil }
+        if order == current { return (order, !currentReverse) }
+        return (order, sorting == .descending)
+    }
+
+    /// Apply a Table header click: drives the same `sortOrder`/direction
+    /// state the Sort menu drives, so the engine re-searches exactly as if
+    /// the user had picked the column from the menu.
+    func sortByColumn(_ column: BrowserColumnSpec) {
+        guard let action = Self.sortAction(
+            for: column, mode: mode, current: sortOrder, currentReverse: effectiveSortReverse
+        ) else { return }
+        sortOrder = action.order
+        sortReverseOverride = action.reverse
+        persistViewPrefs()
+    }
+
     func loadBrowserColumns() async {
         if let cols = try? await ankiBackend.invoke(.allBrowserColumns()) {
             browserColumns = cols
@@ -1944,8 +1977,12 @@ final class BrowseModel {
         let keys = mode == .notes ? viewPrefs.notesColumns : viewPrefs.cardsColumns
         guard !keys.isEmpty else { return }
         do {
+            // The engine reads row ids as notes or cards from this setting;
+            // left at cards, notes-mode rows mostly failed to load.
+            try await ankiBackend.invoke(.setBrowserNotesMode(mode == .notes))
             try await ankiBackend.invoke(.setActiveBrowserColumns(keys))
             browserRows.removeAll()
+            browserRowsEpoch += 1
         } catch {
             return
         }
@@ -1956,6 +1993,16 @@ final class BrowseModel {
         guard let row = try? await ankiBackend.invoke(.browserRowForId(id: id)) else { return nil }
         browserRows[id] = row
         return row
+    }
+
+    /// Fetches the engine rows the Table display is missing, in order. One
+    /// pass per loaded window rather than a task per cell: a Mac `Table`
+    /// recycles its cell views, and per-cell tasks left most rows unloaded.
+    func hydrateBrowserRows(_ ids: some Sequence<Int64>) async {
+        for id in ids where browserRows[id] == nil {
+            guard !Task.isCancelled else { return }
+            _ = await browserRow(for: id)
+        }
     }
 
     func setActiveColumns(_ keys: [String]) async {
@@ -1970,6 +2017,7 @@ final class BrowseModel {
             return
         }
         browserRows.removeAll()
+        browserRowsEpoch += 1
         var prefs = viewPrefs
         switch mode {
         case .notes: prefs.notesColumns = keys

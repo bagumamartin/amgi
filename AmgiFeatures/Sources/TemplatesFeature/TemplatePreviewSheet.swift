@@ -104,7 +104,7 @@ struct TemplatePreviewSheet: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
+        ToolbarItem(placement: .confirmationAction) {
             Button("Done") { dismiss() }
                 .amgiToolbarTextButton()
                 .keyboardShortcut(.cancelAction)

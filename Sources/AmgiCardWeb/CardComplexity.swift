@@ -2,15 +2,12 @@ import Foundation
 
 /// Decides whether a rendered card is simple enough for the native SwiftUI
 /// renderer (R11). Deliberately conservative: anything off the allowlist —
-/// unknown tags, cloze, typed answer, MathJax, content-affecting CSS — routes
-/// the card to the WebView so native rendering is never lossy.
+/// unknown tags, unsupported attributes or inline style properties, cloze,
+/// typed answer, MathJax, content-affecting CSS — routes the card to the
+/// WebView so native rendering is never lossy. Tag, attribute, and style
+/// rules come from `NativeCardSupport`, the same tables the parser uses, so
+/// gate and parser cannot disagree.
 public enum CardComplexity {
-    /// Tags the native renderer understands. Anything else fails the check.
-    private static let allowedTags: Set<String> = [
-        "b", "i", "u", "em", "strong", "sub", "sup", "span",
-        "div", "p", "br", "hr", "img", "center",
-    ]
-
     /// Markers that require the WebView regardless of tags.
     private static let complexMarkers = [
         "[[type:",       // typed answer
@@ -26,8 +23,6 @@ public enum CardComplexity {
         "display", "visibility", "content:", "@media", "position",
     ]
 
-    private static let tagRegex = try! NSRegularExpression(pattern: "</?([a-z][a-z0-9-]*)")
-
     public static func isSimple(renderedFront: String, renderedBack: String, css: String) -> Bool {
         complexityIssue(renderedFront: renderedFront, renderedBack: renderedBack, css: css) == nil
     }
@@ -41,11 +36,8 @@ public enum CardComplexity {
             return "marker '\(marker)' in rendered HTML"
         }
 
-        let ns = html as NSString
-        let matches = tagRegex.matches(in: html, range: NSRange(location: 0, length: ns.length))
-        for match in matches {
-            let tag = ns.substring(with: match.range(at: 1))
-            if !allowedTags.contains(tag) { return "tag <\(tag)> in rendered HTML" }
+        if let issue = NativeCardSupport.unsupportedHTMLIssue(in: html) {
+            return issue
         }
 
         let lowerCSS = css.lowercased()

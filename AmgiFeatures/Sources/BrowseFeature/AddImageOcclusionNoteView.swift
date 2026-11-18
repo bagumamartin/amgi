@@ -38,11 +38,12 @@ struct AddImageOcclusionNoteView: View {
             .navigationBarTitleDisplayMode(.inline)
             .task { await model.loadDecks() }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                         .amgiToolbarTextButton(tone: .neutral)
+                        .keyboardShortcut(.cancelAction)
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         Task {
                             if await model.save() {
@@ -52,6 +53,7 @@ struct AddImageOcclusionNoteView: View {
                         }
                     }
                     .amgiToolbarTextButton()
+                    .keyboardShortcut(.defaultAction)
                     .disabled(!model.canSave || model.isSaving)
                     .overlay {
                         if model.isSaving { ProgressView().scaleEffect(0.7) }
@@ -69,6 +71,7 @@ struct AddImageOcclusionNoteView: View {
                             model.masks = updatedMasks
                         }
                     }
+                    .amgiSheetSize(.document)
                 }
             }
         }
@@ -173,6 +176,7 @@ struct AddImageOcclusionContent: View {
             }
         }
         .scrollContentBackground(.hidden)
+        .amgiSheetFormStyle()
         .background(palette.background)
         .dropDestination(for: URL.self) { urls, _ in
             guard let url = urls.first, !url.hasDirectoryPath else { return false }

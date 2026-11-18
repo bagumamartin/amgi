@@ -139,6 +139,7 @@ package struct StudyLandingView: View {
             NavigationStack {
                 ReaderBookDetailView(book: book, progress: model.progressCoordinator)
             }
+            .amgiSheetSize(.large)
         }
         // Keyed on the store's generation: any Invalidation re-runs the
         // load; `.task` cancels itself on disappear.

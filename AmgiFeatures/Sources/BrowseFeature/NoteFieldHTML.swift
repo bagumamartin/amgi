@@ -98,19 +98,6 @@ enum NoteFieldHTML {
             }
         }
 
-        var markerFormat: NSTextList.MarkerFormat {
-            switch self {
-            case .none, .bullet: .disc
-            case .circle: .circle
-            case .square: .square
-            case .numbered: .decimal
-            case .lowerAlpha: .lowercaseAlpha
-            case .upperAlpha: .uppercaseAlpha
-            case .lowerRoman: .lowercaseRoman
-            case .upperRoman: .uppercaseRoman
-            }
-        }
-
         static func fromCSS(_ value: String) -> ListKind? {
             let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
             switch trimmed {
@@ -354,38 +341,7 @@ enum NoteFieldHTML {
         alignment: Alignment = .unspecified,
         indent: Int = 0
     ) -> [NSAttributedString.Key: Any] {
-        var attrs: [NSAttributedString.Key: Any] = [
-            .font: fontByApplying(style, to: font),
-            .foregroundColor: platformColor(hex: style.textColorHex) ?? labelColor,
-        ]
-        if let highlightHex = style.highlightHex,
-           let bg = platformColor(hex: highlightHex) {
-            attrs[.backgroundColor] = bg
-            attrs[highlightHexKey] = highlightHex
-        }
-        if let textColorHex = style.textColorHex {
-            attrs[textColorHexKey] = textColorHex
-        }
-        if let href = style.linkHref, !href.isEmpty {
-            attrs[linkHrefKey] = href
-            #if canImport(UIKit)
-            attrs[.link] = href
-            #else
-            attrs[.link] = href
-            #endif
-        }
-        if style.underline {
-            attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue
-        }
-        if style.strike {
-            attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
-        }
-        if style.superscript {
-            attrs[.baselineOffset] = font.pointSize * 0.35
-        } else if style.subscript {
-            attrs[.baselineOffset] = -(font.pointSize * 0.2)
-        }
-
+        var attrs = inlineAttributes(for: style, font: font)
         let depth = min(maxIndent, max(0, indent))
         var block = BlockStyle(listKind: listKind, alignment: alignment, indent: depth)
         if listKind != .none {
@@ -407,17 +363,117 @@ enum NoteFieldHTML {
         return attrs
     }
 
+    /// Inline-only attribute set: font traits, underline, strike, baseline
+    /// (script), colours, link. Never carries paragraph/list keys, so applying
+    /// it over a range cannot disturb list markers or paragraph alignment.
+    /// Off-traits are written explicitly (style 0 / offset 0) so toggling a
+    /// trait off really removes it instead of leaving the old value behind.
+    static func inlineAttributes(for style: Style, font: Font) -> [NSAttributedString.Key: Any] {
+        var attrs: [NSAttributedString.Key: Any] = [
+            .font: fontByApplying(style, to: font),
+            .foregroundColor: platformColor(hex: style.textColorHex) ?? labelColor,
+            .underlineStyle: style.underline ? NSUnderlineStyle.single.rawValue : 0,
+            .strikethroughStyle: style.strike ? NSUnderlineStyle.single.rawValue : 0,
+            .baselineOffset: style.superscript
+                ? font.pointSize * 0.35
+                : (style.subscript ? -(font.pointSize * 0.2) : 0),
+        ]
+        if let highlightHex = style.highlightHex,
+           let bg = platformColor(hex: highlightHex) {
+            attrs[.backgroundColor] = bg
+            attrs[highlightHexKey] = highlightHex
+        }
+        if let textColorHex = style.textColorHex {
+            attrs[textColorHexKey] = textColorHex
+        }
+        if let href = style.linkHref, !href.isEmpty {
+            attrs[linkHrefKey] = href
+            attrs[.link] = href
+        }
+        return attrs
+    }
+
+    /// Applies an inline-only style over `range`, merging with (never
+    /// replacing) the existing attributes so paragraphStyle and the list
+    /// marker keys survive. Cleared colours/links are removed explicitly.
+    static func setInlineStyle(
+        _ style: Style,
+        font: Font,
+        on attributed: NSMutableAttributedString,
+        range: NSRange
+    ) {
+        guard attributed.length > 0, range.length > 0 else { return }
+        let location = min(max(0, range.location), attributed.length - 1)
+        let clamped = NSRange(
+            location: location,
+            length: min(max(0, range.length), attributed.length - location)
+        )
+        attributed.addAttributes(inlineAttributes(for: style, font: font), range: clamped)
+        if style.textColorHex == nil {
+            attributed.removeAttribute(textColorHexKey, range: clamped)
+        }
+        if style.highlightHex == nil {
+            attributed.removeAttribute(highlightHexKey, range: clamped)
+        }
+        if style.linkHref == nil {
+            attributed.removeAttribute(linkHrefKey, range: clamped)
+            attributed.removeAttribute(.link, range: clamped)
+        }
+    }
+
+    /// True when every run in `range` has the trait at `keyPath` on.
+    static func traitIsUniformlyOn(
+        _ attributed: NSAttributedString,
+        range: NSRange,
+        keyPath: KeyPath<Style, Bool>
+    ) -> Bool {
+        var allOn = true
+        attributed.enumerateAttributes(in: range, options: []) { attributes, _, stop in
+            if !style(from: attributes)[keyPath: keyPath] {
+                allOn = false
+                stop.pointee = true
+            }
+        }
+        return allOn
+    }
+
+    /// Style a toolbar should show for a non-empty selection: a trait is on
+    /// only when it is uniformly on across the whole selection; colours come
+    /// from the first run (mixed colours read as "no colour").
+    static func style(forSelectionIn attributed: NSAttributedString, range: NSRange) -> Style {
+        guard attributed.length > 0, range.length > 0 else { return .init() }
+        var result: Style?
+        attributed.enumerateAttributes(in: range, options: []) { attributes, _, _ in
+            let run = style(from: attributes)
+            guard var acc = result else {
+                result = run
+                return
+            }
+            acc.bold = acc.bold && run.bold
+            acc.italic = acc.italic && run.italic
+            acc.underline = acc.underline && run.underline
+            acc.strike = acc.strike && run.strike
+            acc.superscript = acc.superscript && run.superscript
+            acc.`subscript` = acc.`subscript` && run.`subscript`
+            acc.code = acc.code && run.code
+            if acc.textColorHex != run.textColorHex { acc.textColorHex = nil }
+            if acc.highlightHex != run.highlightHex { acc.highlightHex = nil }
+            result = acc
+        }
+        return result ?? .init()
+    }
+
     static func paragraphStyle(for block: BlockStyle) -> NSMutableParagraphStyle {
         let paragraph = NSMutableParagraphStyle()
         let depth = min(maxIndent, max(0, block.indent))
         if block.listKind != .none {
+            // No `textLists`: the hosts draw markers themselves in plain body
+            // type (TextKit styles its own marker with the first character),
+            // hanging in the indent the text starts at.
             let levels = max(1, depth + 1)
-            paragraph.textLists = (0..<levels).map { _ in
-                NSTextList(markerFormat: block.listKind.markerFormat, options: 0)
-            }
             paragraph.alignment = .left
             paragraph.headIndent = indentStep * CGFloat(levels)
-            paragraph.firstLineHeadIndent = indentStep * CGFloat(levels - 1)
+            paragraph.firstLineHeadIndent = indentStep * CGFloat(levels)
         } else {
             paragraph.alignment = block.alignment.nsTextAlignment
             paragraph.headIndent = indentStep * CGFloat(depth)
@@ -1104,28 +1160,129 @@ enum NoteFieldHTML {
     }
 
     /// Sets (`width` px, height auto) or clears (nil) the stored dimensions
-    /// of the image attachment at `index`. Returns false when no attachment
-    /// was found there. Operates on the attachment object in place so the
-    /// text layout is untouched — the next encode re-emits the tag.
+    /// of the image attachment at `index`. The attachment object is replaced
+    /// (not mutated in place) so an undo snapshot taken before the change
+    /// restores the original dimensions when replayed. Returns false when no
+    /// attachment was found there.
     @discardableResult
     static func setImageWidth(
         _ width: String?,
-        in attributed: NSAttributedString,
+        in attributed: NSMutableAttributedString,
         at index: Int
     ) -> Bool {
         guard index >= 0, index < attributed.length else { return false }
-        var applied = false
+        var target: NSRange?
+        var filename = ""
+        var image: PlatformImage?
         attributed.enumerateAttribute(
             .attachment,
             in: NSRange(location: index, length: 1),
             options: []
-        ) { value, _, _ in
+        ) { value, range, _ in
             guard let attachment = value as? NoteFieldImageAttachment else { return }
-            attachment.widthAttr = width
-            attachment.heightAttr = nil
-            applied = true
+            target = range
+            filename = attachment.filename
+            image = attachment.image
         }
-        return applied
+        guard let range = target else { return false }
+        let replacement = NoteFieldImageAttachment(filename: filename)
+        replacement.image = image
+        replacement.widthAttr = width
+        replacement.heightAttr = nil
+        var carriedAttributes = attributed.attributes(at: range.location, effectiveRange: nil)
+        // The new attachment replaces the old one; keep every other attribute
+        // (filename key, inline style, block style) as it was. addAttributes —
+        // not setAttributes, which would drop the attachment run.
+        carriedAttributes.removeValue(forKey: .attachment)
+        let carried = NSMutableAttributedString(attachment: replacement)
+        carried.addAttributes(carriedAttributes, range: NSRange(location: 0, length: carried.length))
+        attributed.replaceCharacters(in: range, with: carried)
+        return true
+    }
+
+    /// Parses a CSS length used in `width`/`height` attributes ("320",
+    /// "320px"). Percentages and unparseable values return nil.
+    static func parseDimension(_ raw: String) -> CGFloat? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !trimmed.isEmpty, !trimmed.hasSuffix("%") else { return nil }
+        let value = trimmed.hasSuffix("px") ? String(trimmed.dropLast(2)) : trimmed
+        return Double(value).map { CGFloat($0) }
+    }
+
+    /// List marker text for a host-drawn list item (see NoteFieldMacTextView
+    /// and NoteFieldTextView.layoutListMarkers).
+    static func markerText(for kind: ListKind, ordinal: Int) -> String {
+        let n = max(1, ordinal)
+        switch kind {
+        case .none: return ""
+        case .bullet: return "•"
+        case .circle: return "◦"
+        case .square: return "▪"
+        case .numbered: return "\(n)."
+        case .lowerAlpha: return "\(Self.alphaLetter(n, lowercase: true))."
+        case .upperAlpha: return "\(Self.alphaLetter(n, lowercase: false))."
+        case .lowerRoman: return "\(Self.roman(n))."
+        case .upperRoman: return "\(Self.roman(n).uppercased())."
+        }
+    }
+
+    /// Paragraph location → marker text for every list paragraph in the
+    /// attributed string. Ordinals count consecutive items of the same kind at
+    /// the same indent; a non-list paragraph restarts the counters.
+    static func listMarkers(in attributed: NSAttributedString) -> [Int: String] {
+        var result: [Int: String] = [:]
+        guard attributed.length > 0 else { return result }
+        let ns = attributed.string as NSString
+        var counters: [String: Int] = [:]
+        var location = 0
+        while location < ns.length {
+            let paragraph = ns.paragraphRange(for: NSRange(location: location, length: 0))
+            let block = blockStyle(in: attributed, at: paragraph.location)
+            if block.listKind != .none {
+                for key in Array(counters.keys) where Self.indent(ofKey: key) > block.indent {
+                    counters.removeValue(forKey: key)
+                }
+                let key = "\(block.indent):\(block.listKind.rawValue)"
+                counters[key] = (counters[key] ?? 0) + 1
+                result[paragraph.location] = markerText(for: block.listKind, ordinal: counters[key] ?? 1)
+            } else {
+                counters.removeAll()
+            }
+            location = paragraph.location + max(paragraph.length, 1)
+        }
+        return result
+    }
+
+    private static func indent(ofKey key: String) -> Int {
+        Int(key.split(separator: ":").first ?? "0") ?? 0
+    }
+
+    private static func alphaLetter(_ ordinal: Int, lowercase: Bool) -> String {
+        var n = max(1, ordinal) - 1
+        var letters = ""
+        repeat {
+            letters.append(Character(UnicodeScalar((lowercase ? 97 : 65) + (n % 26))!))
+            n = n / 26 - 1
+        } while n >= 0
+        return String(letters.reversed())
+    }
+
+    private static func roman(_ ordinal: Int) -> String {
+        let n = max(1, min(ordinal, 3999))
+        let table: [(Int, String)] = [
+            (1000, "m"), (900, "cm"), (500, "d"), (400, "cd"),
+            (100, "c"), (90, "xc"), (50, "l"), (40, "xl"),
+            (10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i"),
+        ]
+        var value = n
+        var out = ""
+        for (amount, symbol) in table {
+            while value >= amount {
+                out += symbol
+                value -= amount
+            }
+        }
+        return out
     }
 
     static func framedImage(_ image: PlatformImage?) -> PlatformImage? {
@@ -1489,11 +1646,16 @@ final class NoteFieldImageAttachment: NSTextAttachment {
     ) -> CGRect {
         let maxWidth = max(96, lineFrag.width > 8 ? lineFrag.width - 8 : 280)
         let maxHeight: CGFloat = 420
-        #if canImport(UIKit)
-        let size = image?.size ?? CGSize(width: maxWidth, height: min(maxWidth * 0.7, 200))
-        #else
-        let size = image?.size ?? NSSize(width: maxWidth, height: min(maxWidth * 0.7, 200))
-        #endif
+        let imageSize = image?.size ?? CGSize(width: 280, height: 196)
+        // Stored dimensions win (aspect preserved from the bitmap when only
+        // the width was authored); otherwise the bitmap's own size, fitted to
+        // the field width and capped in height.
+        var size = imageSize
+        if let widthAttr, let width = NoteFieldHTML.parseDimension(widthAttr), width > 0 {
+            let aspect = imageSize.width > 0 ? imageSize.height / imageSize.width : 0.7
+            let height = NoteFieldHTML.parseDimension(heightAttr ?? "") ?? (width * aspect)
+            size = CGSize(width: width, height: max(1, height))
+        }
         guard size.width > 0, size.height > 0 else {
             return CGRect(x: 0, y: 0, width: maxWidth, height: 160)
         }
@@ -1504,5 +1666,533 @@ final class NoteFieldImageAttachment: NSTextAttachment {
             width: floor(size.width * scale),
             height: floor(size.height * scale)
         )
+    }
+}
+
+// MARK: - Shared text surface, undo, and edit actions
+
+/// Platform-neutral adapter over UITextView (iOS) / NSTextView (macOS) so the
+/// undoable edit engine below lives once for both backends.
+protocol NoteFieldTextSurface: AnyObject {
+    var nfStorage: NSTextStorage? { get }
+    var nfUndoManager: UndoManager? { get }
+    var nfSelection: NSRange { get }
+    func nfSetSelection(_ range: NSRange)
+    var nfTypingAttributes: [NSAttributedString.Key: Any] { get }
+    func nfSetTypingAttributes(_ attributes: [NSAttributedString.Key: Any])
+}
+
+#if canImport(UIKit)
+extension UITextView: NoteFieldTextSurface {
+    var nfStorage: NSTextStorage? { textStorage }
+    var nfUndoManager: UndoManager? { undoManager }
+    var nfSelection: NSRange { selectedRange }
+    func nfSetSelection(_ range: NSRange) { selectedRange = range }
+    var nfTypingAttributes: [NSAttributedString.Key: Any] { typingAttributes }
+    func nfSetTypingAttributes(_ attributes: [NSAttributedString.Key: Any]) { typingAttributes = attributes }
+}
+#elseif canImport(AppKit)
+extension NSTextView: NoteFieldTextSurface {
+    var nfStorage: NSTextStorage? { textStorage }
+    var nfUndoManager: UndoManager? { undoManager }
+    var nfSelection: NSRange { selectedRange() }
+    func nfSetSelection(_ range: NSRange) { setSelectedRange(range) }
+    var nfTypingAttributes: [NSAttributedString.Key: Any] { typingAttributes }
+    func nfSetTypingAttributes(_ attributes: [NSAttributedString.Key: Any]) { typingAttributes = attributes }
+}
+#endif
+
+/// Runs `body` with undo registration off, then restores it.
+///
+/// Only re-enables while still disabled: a UIKit text view whose storage is
+/// replaced wholesale calls `removeAllActions()` on its undo manager, which
+/// also re-enables registration — a plain `enableUndoRegistration()` after
+/// that is unbalanced, and NSUndoManager raises (the HTML-source toggle
+/// crash in the editor presented from review).
+func withUndoRegistrationDisabled<T>(
+    _ undoManager: UndoManager?,
+    _ body: () throws -> T
+) rethrows -> T {
+    guard let undoManager else { return try body() }
+    undoManager.disableUndoRegistration()
+    defer {
+        if !undoManager.isUndoRegistrationEnabled {
+            undoManager.enableUndoRegistration()
+        }
+    }
+    return try body()
+}
+
+extension NoteFieldHTML {
+    /// Repaints `storage` with the attributes of `styled`, a re-styled copy
+    /// of the same text. Characters are left alone, so the text view keeps
+    /// its typing undo history (replacing the string would clear it).
+    static func restyle(_ storage: NSTextStorage, as styled: NSAttributedString) {
+        guard storage.string == styled.string else {
+            storage.setAttributedString(styled)
+            return
+        }
+        storage.beginEditing()
+        styled.enumerateAttributes(
+            in: NSRange(location: 0, length: styled.length)
+        ) { attributes, range, _ in
+            storage.setAttributes(attributes, range: range)
+        }
+        storage.endEditing()
+    }
+}
+
+/// One undoable formatting step. The affected content is snapshotted as the
+/// whole attributed string plus selection and typing attributes, the mutation
+/// runs on the text storage in place with automatic undo registration
+/// suppressed, and an explicit undo entry is registered whose closure
+/// restores the snapshot (and re-registers the inverse for redo). Replacing
+/// `attributedText` wholesale bypasses the text view's undo stack, which is
+/// why every format action goes through here instead. Typing is untouched and
+/// keeps its own undo groups.
+@MainActor
+enum NoteFieldUndo {
+    struct Snapshot {
+        let content: NSAttributedString
+        let selection: NSRange
+        let typing: [NSAttributedString.Key: Any]
+    }
+
+    private static func snapshot(
+        of storage: NSAttributedString,
+        selection: NSRange,
+        typing: [NSAttributedString.Key: Any]
+    ) -> Snapshot {
+        Snapshot(
+            content: storage.attributedSubstring(from: NSRange(location: 0, length: storage.length)),
+            selection: selection,
+            typing: typing
+        )
+    }
+
+    /// Applies `mutate` to the storage as exactly one undo step and returns
+    /// the selection `mutate` chose.
+    @discardableResult
+    static func perform(
+        surface: NoteFieldTextSurface,
+        target: AnyObject,
+        actionName: String,
+        mutate: (NSMutableAttributedString) -> NSRange
+    ) -> NSRange {
+        guard let storage = surface.nfStorage else { return surface.nfSelection }
+        let before = snapshot(
+            of: storage,
+            selection: surface.nfSelection,
+            typing: surface.nfTypingAttributes
+        )
+        let undoManager = surface.nfUndoManager
+        let newSelection = withUndoRegistrationDisabled(undoManager) {
+            storage.beginEditing()
+            let newSelection = mutate(storage)
+            storage.endEditing()
+            surface.nfSetSelection(newSelection)
+            return newSelection
+        }
+        // One explicit group per action: without it, same-run-loop-event
+        // actions coalesce into a single undo step. Groups nest safely, so
+        // an already-open system group (e.g. during a text-change event) is
+        // simply extended.
+        undoManager?.beginUndoGrouping()
+        register(
+            undoManager: undoManager,
+            target: target,
+            storage: storage,
+            surface: surface,
+            before: before,
+            actionName: actionName
+        )
+        undoManager?.endUndoGrouping()
+        return newSelection
+    }
+
+    private static func register(
+        undoManager: UndoManager?,
+        target: AnyObject,
+        storage: NSTextStorage,
+        surface: NoteFieldTextSurface,
+        before: Snapshot,
+        actionName: String
+    ) {
+        guard let undoManager else { return }
+        // The handler is @Sendable but runs on the main actor (the thread
+        // that registered it — always the main actor here, since text views
+        // and their undo manager live on it), so the captures are safe.
+        nonisolated(unsafe) let target = target
+        nonisolated(unsafe) let storage = storage
+        nonisolated(unsafe) let surface = surface
+        nonisolated(unsafe) let before = before
+        undoManager.registerUndo(withTarget: target) { _ in
+            let after = snapshot(
+                of: storage,
+                selection: surface.nfSelection,
+                typing: surface.nfTypingAttributes
+            )
+            withUndoRegistrationDisabled(undoManager) {
+                storage.beginEditing()
+                storage.replaceCharacters(
+                    in: NSRange(location: 0, length: storage.length),
+                    with: before.content
+                )
+                storage.endEditing()
+                surface.nfSetSelection(before.selection)
+                surface.nfSetTypingAttributes(before.typing)
+            }
+            // Re-register the inverse so redo re-applies the step.
+            register(
+                undoManager: undoManager,
+                target: target,
+                storage: storage,
+                surface: surface,
+                before: after,
+                actionName: actionName
+            )
+            undoManager.setActionName(actionName)
+        }
+        undoManager.setActionName(actionName)
+    }
+}
+
+/// The format actions themselves, shared by the UIKit and AppKit hosts. Each
+/// action is one undo step (see `NoteFieldUndo`) and inline actions only ever
+/// touch inline attributes, preserving paragraph style and list markers.
+@MainActor
+enum NoteFieldEdit {
+    static func perform(
+        _ action: NoteFieldFormatAction,
+        surface: NoteFieldTextSurface,
+        target: AnyObject,
+        font: NoteFieldHTML.Font,
+        isHTMLSource: Bool,
+        clozeOrdinal: (Bool) -> Int,
+        selectedImageIndex: Int?,
+        forward: (NoteFieldFormatAction) -> Void,
+        dismiss: () -> Void
+    ) {
+        if isHTMLSource {
+            switch action {
+            case .undo, .redo, .toggleHTMLSource, .dismiss, .camera, .photoLibrary, .attach, .recordAudio: break
+            default: return
+            }
+        }
+        switch action {
+        case .undo: surface.nfUndoManager?.undo()
+        case .redo: surface.nfUndoManager?.redo()
+        case .bold: toggle(surface, target: target, \.bold, font: font, name: "Bold")
+        case .italic: toggle(surface, target: target, \.italic, font: font, name: "Italic")
+        case .underline: toggle(surface, target: target, \.underline, font: font, name: "Underline")
+        case .strike: toggle(surface, target: target, \.strike, font: font, name: "Strikethrough")
+        case .superscript: toggle(surface, target: target, \.superscript, font: font, name: "Superscript")
+        case .subscript: toggle(surface, target: target, \.subscript, font: font, name: "Subscript")
+        case .code: toggle(surface, target: target, \.code, font: font, name: "Code")
+        case .math: wrapPlain(surface, target: target, prefix: #"\("#, suffix: #"\)"#, font: font)
+        case .mathBlock: wrapPlain(surface, target: target, prefix: #"\["#, suffix: #"\]"#, font: font)
+        case .mathLatex(let env):
+            wrapPlain(surface, target: target, prefix: "\\\\begin{\(env)}\\n", suffix: "\n\\\\end{\(env)}", font: font)
+        case .textColor(let hex): applyTextColor(surface, target: target, hex, font: font)
+        case .highlight(let hex): applyHighlight(surface, target: target, hex, font: font)
+        case .clear: clearFormatting(surface, target: target, font: font)
+        case .list(let kind): toggleList(surface, target: target, kind, font: font)
+        case .align(let alignment): applyAlignment(surface, target: target, alignment, font: font)
+        case .indent: changeIndent(surface, target: target, 1, font: font)
+        case .outdent: changeIndent(surface, target: target, -1, font: font)
+        case .toggleHTMLSource: break // the host swaps the loaded representation
+        case .cloze: wrapPlain(surface, target: target, prefix: "{{c\(clozeOrdinal(true))::", suffix: "}}", font: font)
+        case .clozeSame: wrapPlain(surface, target: target, prefix: "{{c\(clozeOrdinal(false))::", suffix: "}}", font: font)
+        case .camera, .photoLibrary, .attach, .recordAudio: forward(action)
+        case .imageSize(let width):
+            if let index = selectedImageIndex {
+                applyImageSize(surface, target: target, width, at: index)
+            }
+        case .dismiss: dismiss()
+        }
+    }
+
+    static func toggle(
+        _ surface: NoteFieldTextSurface,
+        target: AnyObject,
+        _ keyPath: WritableKeyPath<NoteFieldHTML.Style, Bool>,
+        font: NoteFieldHTML.Font,
+        name: String
+    ) {
+        let range = surface.nfSelection
+        NoteFieldUndo.perform(surface: surface, target: target, actionName: name) { storage in
+            if range.length == 0 {
+                var style = NoteFieldHTML.style(from: surface.nfTypingAttributes)
+                setTrait(&style, keyPath, !style[keyPath: keyPath])
+                let block = blockAtCaret(surface, storage: storage)
+                surface.nfSetTypingAttributes(NoteFieldHTML.attributes(for: style, font: font, block: block))
+            } else {
+                let currentlyOn = NoteFieldHTML.traitIsUniformlyOn(storage, range: range, keyPath: keyPath)
+                var edits: [(NSRange, NoteFieldHTML.Style)] = []
+                storage.enumerateAttributes(in: range, options: []) { attributes, subrange, _ in
+                    var style = NoteFieldHTML.style(from: attributes)
+                    setTrait(&style, keyPath, !currentlyOn)
+                    edits.append((subrange, style))
+                }
+                for (subrange, style) in edits {
+                    NoteFieldHTML.setInlineStyle(style, font: font, on: storage, range: subrange)
+                }
+                syncTypingAttributes(surface, storage: storage, font: font, caretTrait: (keyPath, !currentlyOn))
+            }
+            return range
+        }
+    }
+
+    /// Superscript and subscript are one baseline setting, as in HTML
+    /// editors, Word and Pages: turning one on turns the other off rather
+    /// than nesting `<sub><sup>`.
+    static func setTrait(
+        _ style: inout NoteFieldHTML.Style,
+        _ keyPath: WritableKeyPath<NoteFieldHTML.Style, Bool>,
+        _ isOn: Bool
+    ) {
+        style[keyPath: keyPath] = isOn
+        guard isOn else { return }
+        if keyPath == \.superscript { style.subscript = false }
+        if keyPath == \.subscript { style.superscript = false }
+    }
+
+    static func applyTextColor(
+        _ surface: NoteFieldTextSurface,
+        target: AnyObject,
+        _ hex: String?,
+        font: NoteFieldHTML.Font
+    ) {
+        applyColor(surface, target: target, hex, font: font, keyPath: \.textColorHex, name: "Text color")
+    }
+
+    static func applyHighlight(
+        _ surface: NoteFieldTextSurface,
+        target: AnyObject,
+        _ hex: String?,
+        font: NoteFieldHTML.Font
+    ) {
+        applyColor(surface, target: target, hex, font: font, keyPath: \.highlightHex, name: "Highlight")
+    }
+
+    private static func applyColor(
+        _ surface: NoteFieldTextSurface,
+        target: AnyObject,
+        _ hex: String?,
+        font: NoteFieldHTML.Font,
+        keyPath: WritableKeyPath<NoteFieldHTML.Style, String?>,
+        name: String
+    ) {
+        let normalized = hex.flatMap { NoteFieldHTML.normalizeHex($0) }
+        let range = surface.nfSelection
+        NoteFieldUndo.perform(surface: surface, target: target, actionName: name) { storage in
+            if range.length == 0 {
+                var style = NoteFieldHTML.style(from: surface.nfTypingAttributes)
+                style[keyPath: keyPath] = normalized
+                let block = blockAtCaret(surface, storage: storage)
+                surface.nfSetTypingAttributes(NoteFieldHTML.attributes(for: style, font: font, block: block))
+            } else {
+                var edits: [(NSRange, NoteFieldHTML.Style)] = []
+                storage.enumerateAttributes(in: range, options: []) { attributes, subrange, _ in
+                    var style = NoteFieldHTML.style(from: attributes)
+                    style[keyPath: keyPath] = normalized
+                    edits.append((subrange, style))
+                }
+                for (subrange, style) in edits {
+                    NoteFieldHTML.setInlineStyle(style, font: font, on: storage, range: subrange)
+                }
+                var typing = NoteFieldHTML.style(from: surface.nfTypingAttributes)
+                typing[keyPath: keyPath] = normalized
+                surface.nfSetTypingAttributes(typingAttributes(for: typing, surface: surface, storage: storage, font: font))
+            }
+            return range
+        }
+    }
+
+    /// Clears inline formatting over the selection (or the whole field when
+    /// the caret is collapsed) while preserving paragraph/list formatting.
+    static func clearFormatting(
+        _ surface: NoteFieldTextSurface,
+        target: AnyObject,
+        font: NoteFieldHTML.Font
+    ) {
+        let range = surface.nfSelection
+        NoteFieldUndo.perform(surface: surface, target: target, actionName: "Clear formatting") { storage in
+            let targetRange = range.length > 0 ? range : NSRange(location: 0, length: storage.length)
+            guard targetRange.length > 0 else { return range }
+            var edits: [NSRange] = []
+            storage.enumerateAttributes(in: targetRange, options: []) { _, subrange, _ in
+                edits.append(subrange)
+            }
+            for subrange in edits {
+                NoteFieldHTML.setInlineStyle(.init(), font: font, on: storage, range: subrange)
+            }
+            surface.nfSetTypingAttributes(
+                typingAttributes(for: .init(), surface: surface, storage: storage, font: font)
+            )
+            return range.length > 0 ? range : NSRange(location: targetRange.length, length: 0)
+        }
+    }
+
+    static func toggleList(
+        _ surface: NoteFieldTextSurface,
+        target: AnyObject,
+        _ kind: NoteFieldHTML.ListKind,
+        font: NoteFieldHTML.Font
+    ) {
+        let range = surface.nfSelection
+        NoteFieldUndo.perform(surface: surface, target: target, actionName: "List") { storage in
+            let selected = NoteFieldHTML.toggleListKind(on: storage, range: range, kind: kind, font: font)
+            syncTypingAttributes(surface, storage: storage, font: font)
+            return selected
+        }
+    }
+
+    static func applyAlignment(
+        _ surface: NoteFieldTextSurface,
+        target: AnyObject,
+        _ alignment: NoteFieldHTML.Alignment,
+        font: NoteFieldHTML.Font
+    ) {
+        let range = surface.nfSelection
+        NoteFieldUndo.perform(surface: surface, target: target, actionName: "Alignment") { storage in
+            NoteFieldHTML.applyAlignment(on: storage, range: range, alignment: alignment, font: font)
+            syncTypingAttributes(surface, storage: storage, font: font)
+            return range
+        }
+    }
+
+    static func changeIndent(
+        _ surface: NoteFieldTextSurface,
+        target: AnyObject,
+        _ delta: Int,
+        font: NoteFieldHTML.Font
+    ) {
+        let range = surface.nfSelection
+        NoteFieldUndo.perform(surface: surface, target: target, actionName: delta > 0 ? "Indent" : "Outdent") { storage in
+            NoteFieldHTML.changeIndent(on: storage, range: range, delta: delta, font: font)
+            syncTypingAttributes(surface, storage: storage, font: font)
+            return range
+        }
+    }
+
+    static func wrapPlain(
+        _ surface: NoteFieldTextSurface,
+        target: AnyObject,
+        prefix: String,
+        suffix: String,
+        font: NoteFieldHTML.Font
+    ) {
+        let selected = surface.nfSelection
+        NoteFieldUndo.perform(surface: surface, target: target, actionName: "Insert") { storage in
+            let attrs = typingAttributes(
+                for: NoteFieldHTML.style(from: surface.nfTypingAttributes),
+                surface: surface,
+                storage: storage,
+                font: font
+            )
+            storage.insert(
+                NSAttributedString(string: suffix, attributes: attrs),
+                at: selected.location + selected.length
+            )
+            storage.insert(
+                NSAttributedString(string: prefix, attributes: attrs),
+                at: selected.location
+            )
+            return NSRange(
+                location: selected.location + (prefix as NSString).length,
+                length: selected.length
+            )
+        }
+    }
+
+    static func insertImage(
+        _ surface: NoteFieldTextSurface,
+        target: AnyObject,
+        filename: String,
+        font: NoteFieldHTML.Font
+    ) {
+        let selected = surface.nfSelection
+        NoteFieldUndo.perform(surface: surface, target: target, actionName: "Insert image") { storage in
+            let style = NoteFieldHTML.style(from: surface.nfTypingAttributes)
+            let block = blockAtCaret(surface, storage: storage)
+            let placeholder = NoteFieldHTML.imagePlaceholder(
+                filename: filename,
+                font: font,
+                style: style,
+                block: block
+            )
+            storage.replaceCharacters(in: selected, with: placeholder)
+            return NSRange(location: selected.location + placeholder.length, length: 0)
+        }
+    }
+
+    static func applyImageSize(
+        _ surface: NoteFieldTextSurface,
+        target: AnyObject,
+        _ width: String?,
+        at index: Int
+    ) {
+        NoteFieldUndo.perform(surface: surface, target: target, actionName: "Image size") { storage in
+            NoteFieldHTML.setImageWidth(width, in: storage, at: index)
+            return NSRange(location: index, length: 1)
+        }
+    }
+
+    /// Return key inside a list item: performs the list-aware newline as one
+    /// undo step when the paragraph is a list, and returns true. Returns
+    /// false when the system should insert the newline itself.
+    @discardableResult
+    static func handleReturn(
+        _ surface: NoteFieldTextSurface,
+        target: AnyObject,
+        range: NSRange,
+        font: NoteFieldHTML.Font
+    ) -> Bool {
+        guard let storage = surface.nfStorage else { return false }
+        let probe = NSMutableAttributedString(attributedString: storage)
+        guard NoteFieldHTML.handleReturn(on: probe, range: range, font: font) != nil else { return false }
+        NoteFieldUndo.perform(surface: surface, target: target, actionName: "New line") { storage in
+            NoteFieldHTML.handleReturn(on: storage, range: range, font: font) ?? surface.nfSelection
+        }
+        return true
+    }
+
+    // MARK: - Typing-attribute helpers
+
+    /// Block style at the caret (empty storage → default block).
+    private static func blockAtCaret(
+        _ surface: NoteFieldTextSurface,
+        storage: NSAttributedString
+    ) -> NoteFieldHTML.BlockStyle {
+        guard storage.length > 0 else { return .init() }
+        let caret = min(surface.nfSelection.location, storage.length - 1)
+        return NoteFieldHTML.blockStyle(in: storage, at: max(0, caret))
+    }
+
+    /// Full attribute set (inline + block) for a style at the caret.
+    private static func typingAttributes(
+        for style: NoteFieldHTML.Style,
+        surface: NoteFieldTextSurface,
+        storage: NSAttributedString,
+        font: NoteFieldHTML.Font
+    ) -> [NSAttributedString.Key: Any] {
+        NoteFieldHTML.attributes(for: style, font: font, block: blockAtCaret(surface, storage: storage))
+    }
+
+    /// Rebuilds the typing attributes after a block-level or selection edit so
+    /// continued typing matches the caret: inline traits keep their toggled
+    /// state (a caret trait override wins), the block comes from the storage.
+    private static func syncTypingAttributes(
+        _ surface: NoteFieldTextSurface,
+        storage: NSAttributedString,
+        font: NoteFieldHTML.Font,
+        caretTrait: (WritableKeyPath<NoteFieldHTML.Style, Bool>, Bool)? = nil
+    ) {
+        var style = NoteFieldHTML.style(from: surface.nfTypingAttributes)
+        if let (keyPath, value) = caretTrait {
+            setTrait(&style, keyPath, value)
+        }
+        surface.nfSetTypingAttributes(typingAttributes(for: style, surface: surface, storage: storage, font: font))
     }
 }
