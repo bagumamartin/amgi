@@ -143,36 +143,3 @@ private func requireUnchangedProfile(_ expected: ProfileContext) throws {
         throw AutomationIntentError.profileChanged
     }
 }
-
-// MARK: - Shortcuts
-
-struct AutomationShortcuts: AppShortcutsProvider {
-    static var appShortcuts: [AppShortcut] {
-        AppShortcut(
-            intent: SearchIjukaIntent(),
-            phrases: [
-                "search \(.applicationName)",
-                "search my cards in \(.applicationName)",
-            ],
-            shortTitle: "Search Ijuka",
-            systemImageName: "magnifyingglass"
-        )
-        AppShortcut(
-            intent: AskStudyAssistantIntent(),
-            phrases: [
-                "ask \(.applicationName)",
-                "ask my study assistant in \(.applicationName)",
-            ],
-            shortTitle: "Ask Study Assistant",
-            systemImageName: "sparkles"
-        )
-        AppShortcut(
-            intent: OpenNoteIntent(),
-            phrases: [
-                "open \(\.$note) in \(.applicationName)",
-            ],
-            shortTitle: "Open Note",
-            systemImageName: "note.text"
-        )
-    }
-}

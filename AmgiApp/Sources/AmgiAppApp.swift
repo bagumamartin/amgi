@@ -23,6 +23,95 @@ struct IjukaAppIntents: AppIntentsPackage {
     }
 }
 
+/// The app's Siri phrases and Spotlight shortcuts. It lives in the app target
+/// because App Shortcuts are only extracted from the main bundle's own code:
+/// a provider declared in a package compiles but registers no phrases, and an
+/// app may have only one provider. The intents themselves stay in RootFeature
+/// and AppIntentsFeature. Phrases use `\(.applicationName)` so they localize
+/// with the app name.
+struct IjukaShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(
+            intent: DueCountIntent(),
+            phrases: [
+                "due count in \(.applicationName)",
+                "how much is due in \(.applicationName)",
+            ],
+            shortTitle: "Due Count",
+            systemImageName: "checkmark.circle.fill"
+        )
+        AppShortcut(
+            intent: StartReviewIntent(),
+            phrases: [
+                "start review in \(.applicationName)",
+                "review cards in \(.applicationName)",
+            ],
+            shortTitle: "Start Review",
+            systemImageName: "play.circle.fill"
+        )
+        AppShortcut(
+            intent: AddNoteIntent(),
+            phrases: [
+                "add a card in \(.applicationName)",
+                "quick capture in \(.applicationName)",
+            ],
+            shortTitle: "Quick Add Card",
+            systemImageName: "plus.square.on.square"
+        )
+        AppShortcut(
+            intent: SearchNotesIntent(),
+            phrases: [
+                "search notes in \(.applicationName)",
+            ],
+            shortTitle: "Search Notes",
+            systemImageName: "magnifyingglass"
+        )
+        AppShortcut(
+            intent: SyncNowIntent(),
+            phrases: [
+                "sync \(.applicationName)",
+            ],
+            shortTitle: "Sync Now",
+            systemImageName: "arrow.triangle.2.circlepath"
+        )
+        AppShortcut(
+            intent: OpenDeckIntent(),
+            phrases: [
+                "open \(\.$target) in \(.applicationName)",
+            ],
+            shortTitle: "Open Deck",
+            systemImageName: "rectangle.stack"
+        )
+
+        AppShortcut(
+            intent: SearchIjukaIntent(),
+            phrases: [
+                "search \(.applicationName)",
+                "search my cards in \(.applicationName)",
+            ],
+            shortTitle: "Search Ijuka",
+            systemImageName: "magnifyingglass"
+        )
+        AppShortcut(
+            intent: AskStudyAssistantIntent(),
+            phrases: [
+                "ask \(.applicationName)",
+                "ask my study assistant in \(.applicationName)",
+            ],
+            shortTitle: "Ask Study Assistant",
+            systemImageName: "sparkles"
+        )
+        AppShortcut(
+            intent: OpenNoteIntent(),
+            phrases: [
+                "open \(\.$note) in \(.applicationName)",
+            ],
+            shortTitle: "Open Note",
+            systemImageName: "note.text"
+        )
+    }
+}
+
 /// The iOS app target holds only `@main`. Dependency composition lives in
 /// `AmgiRoot.bootstrap()` and view composition in `RootView`, both in the
 /// `RootFeature` package target — which is what lets every other feature

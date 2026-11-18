@@ -1,9 +1,9 @@
 import AmgiAppCore
-import AmgiAppShared
+public import AmgiAppShared
 import AnkiClients
 import AnkiKit
 import AnkiServices
-import AppIntents
+public import AppIntents
 import AppIntentsFeature
 import Dependencies
 import Foundation
@@ -22,19 +22,21 @@ private struct IntentDependencies {
 
 // MARK: - Due count
 
-struct DueCountIntent: AppIntent {
-    static let title: LocalizedStringResource = "Due Count"
-    static let description = IntentDescription("How many cards are due today, overall or for one deck.")
-    static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
+public struct DueCountIntent: AppIntent {
+    public init() {}
+
+    public static let title: LocalizedStringResource = "Due Count"
+    public static let description = IntentDescription("How many cards are due today, overall or for one deck.")
+    public static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 
     @Parameter(title: "Deck", default: nil)
-    var deck: DeckEntity?
+    public var deck: DeckEntity?
 
     @available(iOS 26.0, macOS 26.0, *)
-    static var supportedModes: IntentModes { .background }
+    public static var supportedModes: IntentModes { .background }
 
     @MainActor
-    func perform() async throws -> some IntentResult & ReturnsValue<Int> & ProvidesDialog {
+    public func perform() async throws -> some IntentResult & ReturnsValue<Int> & ProvidesDialog {
         let profile = AccountStore.shared.selectedContext
         let dependencies = IntentDependencies()
         let deckClient = dependencies.deckClient
@@ -68,20 +70,22 @@ struct DueCountIntent: AppIntent {
 
 // MARK: - Start review
 
-struct StartReviewIntent: AppIntent {
-    static let title: LocalizedStringResource = "Start Review"
-    static let description = IntentDescription("Opens Ijuka and drops you into a review session.")
-    static let openAppWhenRun = true
-    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+public struct StartReviewIntent: AppIntent {
+    public init() {}
+
+    public static let title: LocalizedStringResource = "Start Review"
+    public static let description = IntentDescription("Opens Ijuka and drops you into a review session.")
+    public static let openAppWhenRun = true
+    public static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
     @Parameter(title: "Deck", default: nil)
-    var deck: DeckEntity?
+    public var deck: DeckEntity?
 
     @available(iOS 26.0, macOS 26.0, *)
-    static var supportedModes: IntentModes { .foreground(.dynamic) }
+    public static var supportedModes: IntentModes { .foreground(.dynamic) }
 
     @MainActor
-    func perform() async throws -> some IntentResult & ProvidesDialog {
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
         let profile = AccountStore.shared.selectedContext
         let deckID = try deck?.resolvedDeckID(currentProfileID: profile.id)
         AppNavigationCoordinator.shared.submit(
@@ -95,28 +99,30 @@ struct StartReviewIntent: AppIntent {
 
 // MARK: - Quick add
 
-struct AddNoteIntent: AppIntent {
-    static let title: LocalizedStringResource = "Quick Add Card"
-    static let description = IntentDescription("Captures a new card into a deck without opening Ijuka.")
-    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+public struct AddNoteIntent: AppIntent {
+    public init() {}
+
+    public static let title: LocalizedStringResource = "Quick Add Card"
+    public static let description = IntentDescription("Captures a new card into a deck without opening Ijuka.")
+    public static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
     @Parameter(title: "Front", requestValueDialog: "What should the front of the card say?")
-    var front: String
+    public var front: String
 
     @Parameter(title: "Back", default: nil)
-    var back: String?
+    public var back: String?
 
     @Parameter(title: "Deck", default: nil)
-    var deck: DeckEntity?
+    public var deck: DeckEntity?
 
     @Parameter(title: "Note Type", default: nil)
-    var notetype: NotetypeEntity?
+    public var notetype: NotetypeEntity?
 
     @available(iOS 26.0, macOS 26.0, *)
-    static var supportedModes: IntentModes { .background }
+    public static var supportedModes: IntentModes { .background }
 
     @MainActor
-    func perform() async throws -> some IntentResult & ReturnsValue<NoteEntity> & ProvidesDialog {
+    public func perform() async throws -> some IntentResult & ReturnsValue<NoteEntity> & ProvidesDialog {
         let profile = AccountStore.shared.selectedContext
         let cleanFront = front.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanFront.isEmpty else { throw AppIntentError.emptyFront }
@@ -227,19 +233,21 @@ struct AddNoteIntent: AppIntent {
 
 // MARK: - Search
 
-struct SearchNotesIntent: AppIntent {
-    static let title: LocalizedStringResource = "Search Notes"
-    static let description = IntentDescription("Searches your collection and returns selectable note results.")
-    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+public struct SearchNotesIntent: AppIntent {
+    public init() {}
+
+    public static let title: LocalizedStringResource = "Search Notes"
+    public static let description = IntentDescription("Searches your collection and returns selectable note results.")
+    public static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
     @Parameter(title: "Query", requestValueDialog: "What are you looking for?")
-    var query: String
+    public var query: String
 
     @available(iOS 26.0, macOS 26.0, *)
-    static var supportedModes: IntentModes { .background }
+    public static var supportedModes: IntentModes { .background }
 
     @MainActor
-    func perform() async throws -> some IntentResult & ReturnsValue<[NoteEntity]> & ProvidesDialog {
+    public func perform() async throws -> some IntentResult & ReturnsValue<[NoteEntity]> & ProvidesDialog {
         let cleanQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanQuery.isEmpty else { throw AppIntentError.emptySearch }
 
@@ -273,19 +281,21 @@ struct SearchNotesIntent: AppIntent {
 
 // MARK: - Sync
 
-struct SyncNowIntent: AppIntent {
-    static let title: LocalizedStringResource = "Sync Now"
-    static let description = IntentDescription("Syncs the active Ijuka collection with your sync server.")
-    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+public struct SyncNowIntent: AppIntent {
+    public init() {}
+
+    public static let title: LocalizedStringResource = "Sync Now"
+    public static let description = IntentDescription("Syncs the active Ijuka collection with your sync server.")
+    public static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
     @Parameter(title: "Include Media", default: false)
-    var includeMedia: Bool
+    public var includeMedia: Bool
 
     @available(iOS 26.0, macOS 26.0, *)
-    static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
+    public static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
 
     @MainActor
-    func perform() async throws -> some IntentResult & ProvidesDialog {
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
         let profile = AccountStore.shared.selectedContext
         if includeMedia, #available(iOS 26.0, macOS 26.0, *) {
             try await requestConfirmation(
@@ -323,19 +333,21 @@ struct SyncNowIntent: AppIntent {
 
 // MARK: - Open deck
 
-struct OpenDeckIntent: AppIntent, OpenIntent {
-    static let title: LocalizedStringResource = "Open Deck in Browse"
-    static let description = IntentDescription("Opens the cards and notes for a deck in Browse.")
-    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
+public struct OpenDeckIntent: AppIntent, OpenIntent {
+    public init() {}
+
+    public static let title: LocalizedStringResource = "Open Deck in Browse"
+    public static let description = IntentDescription("Opens the cards and notes for a deck in Browse.")
+    public static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
     @Parameter(title: "Deck")
-    var target: DeckEntity
+    public var target: DeckEntity
 
     @available(iOS 26.0, macOS 26.0, *)
-    static var supportedModes: IntentModes { .foreground(.dynamic) }
+    public static var supportedModes: IntentModes { .foreground(.dynamic) }
 
     @MainActor
-    func perform() async throws -> some IntentResult & ProvidesDialog {
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
         let profile = AccountStore.shared.selectedContext
         let deck = target
         let deckID = try deck.resolvedDeckID(currentProfileID: profile.id)
