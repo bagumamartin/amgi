@@ -688,3 +688,29 @@ fn core_reads_run_at_read_tier() {
         assert_eq!(r.status, Status::Ok, "{tool}");
     }
 }
+
+#[test]
+fn nested_decks_resolve_by_full_path_or_unique_leaf() {
+    let mut f = fixture();
+    let mut s = f.store();
+    for name in ["Chem::Mid I", "Chem::Mid II", "Bio::Mid I"] {
+        let args = json!({"name": name});
+        let p = plan(&mut s, "create_deck", args.clone(), Tier::Write);
+        commit_ok(&mut s, "create_deck", args, Tier::Write, &p.plan_token.unwrap());
+    }
+    // full path, any case
+    let r = call_ok(&mut s, "deck_counts", json!({"deck": "Chem::Mid II"}), Tier::Read);
+    assert_eq!(r.structured["name"], "Chem::Mid II");
+    let r = call_ok(&mut s, "deck_counts", json!({"deck": "chem::mid i"}), Tier::Read);
+    assert_eq!(r.structured["name"], "Chem::Mid I");
+    // unique leaf still works
+    let r = call_ok(&mut s, "deck_counts", json!({"deck": "Mid II"}), Tier::Read);
+    assert_eq!(r.structured["name"], "Chem::Mid II");
+    // ambiguous leaf → NotFound, never a guess
+    assert_eq!(call_err(&mut s, "deck_counts", json!({"deck": "Mid I"}), Tier::Read), ToolError::NotFound);
+    // add_note into a nested deck by full path
+    let args = json!({"notetype": "Basic", "deck": "Chem::Mid II", "fields": {"Front": "Q", "Back": "A"}});
+    let p = plan(&mut s, "add_note", args.clone(), Tier::Write);
+    let c = commit_ok(&mut s, "add_note", args, Tier::Write, &p.plan_token.unwrap());
+    assert_eq!(c.structured["deck_name"], "Chem::Mid II");
+}

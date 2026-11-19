@@ -502,7 +502,7 @@ pub fn note_tools() -> Vec<ToolEntry> {
         // marks as device-only semantics.
         typed(
             "undo_last_action",
-            "Undoes the most recent undoable collection action (notes/deck ops). Safety net after an agent edit that went wrong. On device this covers the app's own session; a server replica can only undo its own writes.",
+            "Undoes the most recent undoable collection action (notes/deck ops). Safety net after an agent edit that went wrong. History lives in memory: it covers actions since Ijuka last started, so a restart empties it. On device this covers the app's own session; a server replica can only undo its own writes.",
             Effect::Write,
             false,
             |store: &mut dyn ColStore, _in: EmptyIn, phase: Phase, _tier: Tier| {
@@ -514,7 +514,7 @@ pub fn note_tools() -> Vec<ToolEntry> {
                         },
                         match store.undo_status()? {
                             Some(label) => format!("will undo last action: {label}"),
-                            None => "nothing to undo".to_string(),
+                            None => "nothing to undo (history covers only actions since Ijuka last started; fix a note with update_note_fields or remove it with delete_notes)".to_string(),
                         },
                     )),
                     Phase::Commit => match store.undo_status()? {
@@ -533,7 +533,7 @@ pub fn note_tools() -> Vec<ToolEntry> {
                                 undone: false,
                                 label: None,
                             },
-                            "nothing to undo".to_string(),
+                            "nothing to undo (history covers only actions since Ijuka last started; fix a note with update_note_fields or remove it with delete_notes)".to_string(),
                         )),
                     },
                 }

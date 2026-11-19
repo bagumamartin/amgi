@@ -63,17 +63,29 @@ pub struct DeckNodeData {
 }
 
 impl DeckNodeData {
+    /// Flatten the tree into childless nodes whose `name` is the full
+    /// `Parent::Child` path. Tree nodes carry only their own segment, so the
+    /// path is rebuilt here; the nameless root stays "".
     pub fn flatten(&self, out: &mut Vec<DeckNodeData>) {
+        self.flatten_under("", out);
+    }
+
+    fn flatten_under(&self, parent: &str, out: &mut Vec<DeckNodeData>) {
+        let name = if parent.is_empty() {
+            self.name.clone()
+        } else {
+            format!("{parent}::{}", self.name)
+        };
         out.push(DeckNodeData {
             deck_id: self.deck_id,
-            name: self.name.clone(),
+            name: name.clone(),
             new_count: self.new_count,
             learn_count: self.learn_count,
             review_count: self.review_count,
             children: Vec::new(),
         });
         for child in &self.children {
-            child.flatten(out);
+            child.flatten_under(&name, out);
         }
     }
 }

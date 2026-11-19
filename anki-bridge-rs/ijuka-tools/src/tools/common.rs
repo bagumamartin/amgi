@@ -3,7 +3,8 @@
 use crate::error::ToolError;
 use crate::store::{CardData, ColStore, DeckNodeData};
 
-/// Resolve a deck given as full name (case-insensitive) or numeric id,
+/// Resolve a deck given as full `Parent::Child` name (case-insensitive), an
+/// unambiguous last segment, or numeric id,
 /// mirroring `Resolver.deckID` in the Swift tools.
 pub fn resolve_deck(store: &mut dyn ColStore, name_or_id: &str) -> Result<DeckNodeData, ToolError> {
     let tree = store.deck_tree()?;
@@ -14,10 +15,19 @@ pub fn resolve_deck(store: &mut dyn ColStore, name_or_id: &str) -> Result<DeckNo
             return Ok(d.clone());
         }
     }
-    let lower = name_or_id.to_lowercase();
-    flat.into_iter()
-        .find(|d| d.name.to_lowercase() == lower)
-        .ok_or(ToolError::NotFound)
+    let lower = name_or_id.trim().to_lowercase();
+    if let Some(d) = flat.iter().find(|d| d.name.to_lowercase() == lower) {
+        return Ok(d.clone());
+    }
+    // Fallback: a bare last segment ("Mid II"), but only when exactly one
+    // deck ends in it — never guess between two same-named subdecks.
+    let mut leaf = flat.into_iter().filter(|d| {
+        d.name.rsplit("::").next().is_some_and(|s| s.to_lowercase() == lower)
+    });
+    match (leaf.next(), leaf.next()) {
+        (Some(d), None) => Ok(d),
+        _ => Err(ToolError::NotFound),
+    }
 }
 
 /// Human-readable card state from the raw queue column (SearchTools.state).

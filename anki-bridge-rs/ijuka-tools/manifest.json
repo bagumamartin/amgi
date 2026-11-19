@@ -1259,7 +1259,7 @@
       "tier": "full"
     },
     {
-      "description": "Undoes the most recent undoable collection action (notes/deck ops). Safety net after an agent edit that went wrong. On device this covers the app's own session; a server replica can only undo its own writes.",
+      "description": "Undoes the most recent undoable collection action (notes/deck ops). Safety net after an agent edit that went wrong. History lives in memory: it covers actions since Ijuka last started, so a restart empties it. On device this covers the app's own session; a server replica can only undo its own writes.",
       "effect": "write",
       "input_schema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
