@@ -367,7 +367,10 @@ struct BrowseListColumn: View {
 
     @ViewBuilder
     private var statefulContent: some View {
-        if model.ids.isEmpty && model.visibleSuggestedIDs.isEmpty && !model.isLoading {
+        // Only the row list renders "Suggested"; the grid and table would
+        // draw an empty pane for a search that has suggestions alone.
+        let showsSuggestions = display == .rows && !model.visibleSuggestedIDs.isEmpty
+        if model.ids.isEmpty && !showsSuggestions && !model.isLoading {
             emptyState
         } else {
             itemList

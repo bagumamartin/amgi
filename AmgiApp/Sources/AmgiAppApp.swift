@@ -34,6 +34,8 @@ struct IjukaShortcuts: AppShortcutsProvider {
         AppShortcut(
             intent: DueCountIntent(),
             phrases: [
+                "how many cards are due in \(.applicationName)",
+                "what's due in \(.applicationName)",
                 "due count in \(.applicationName)",
                 "how much is due in \(.applicationName)",
             ],

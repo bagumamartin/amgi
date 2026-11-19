@@ -81,13 +81,13 @@ public struct SystemSearchInAppIntent {
     public static var supportedModes: IntentModes { .foreground(.dynamic) }
 
     @MainActor
-    public func perform() async throws -> some IntentResult {
+    public func perform() async throws -> some IntentResult & ProvidesDialog {
         let query = criteria.term.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { throw AutomationIntentError.emptySearch }
         let profile = AccountStore.shared.selectedContext
         AppNavigationCoordinator.shared.submit(.browse(query: query), profile: profile)
         try requireUnchangedProfile(profile)
-        return .result()
+        return .result(dialog: "Searching Ijuka for \(query)…")
     }
 }
 

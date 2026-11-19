@@ -26,7 +26,7 @@ public struct DueCountIntent: AppIntent {
     public init() {}
 
     public static let title: LocalizedStringResource = "Due Count"
-    public static let description = IntentDescription("How many cards are due today, overall or for one deck.")
+    public static let description = IntentDescription("Tells you how many cards are due for review today, overall or for one deck.")
     public static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 
     @Parameter(title: "Deck", default: nil)
