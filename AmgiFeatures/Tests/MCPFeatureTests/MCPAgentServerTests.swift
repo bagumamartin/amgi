@@ -40,4 +40,12 @@ struct MCPAgentServerTests {
         let afterCall = start.addingTimeInterval(599)
         #expect(MCPAgentServer.shouldQuit(lastActivity: afterCall, now: afterCall.addingTimeInterval(599)) == false)
     }
+
+    @Test("the app never idle-quits while a client is connected")
+    func idleQuitWaitsForClients() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        let late = start.addingTimeInterval(3600)
+        #expect(MCPAgentServer.shouldQuit(lastActivity: start, openConnections: 1, now: late) == false)
+        #expect(MCPAgentServer.shouldQuit(lastActivity: start, openConnections: 0, now: late) == true)
+    }
 }

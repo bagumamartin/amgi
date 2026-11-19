@@ -140,6 +140,8 @@ final class MCPAgentServer {
         await server.waitUntilCompleted()
         connections.removeAll { $0.fd == client }
         close(client)
+        // The idle countdown starts when the last client leaves.
+        noteActivity()
     }
 
     /// Builds one connection's MCP server (protocol 2025-11-25 via the SDK)
@@ -275,9 +277,16 @@ final class MCPAgentServer {
     }
 
     /// Pure half of the idle-quit rule: a background-launched app quits after
-    /// `timeout` seconds without an MCP call.
-    nonisolated static func shouldQuit(lastActivity: Date, now: Date = Date(), timeout: TimeInterval = 10 * 60) -> Bool {
-        now.timeIntervalSince(lastActivity) >= timeout
+    /// `timeout` seconds without an MCP call, but never while a client is
+    /// still connected. Quitting under a connected client drops its session
+    /// and empties the collection's in-memory undo history.
+    nonisolated static func shouldQuit(
+        lastActivity: Date,
+        openConnections: Int = 0,
+        now: Date = Date(),
+        timeout: TimeInterval = 10 * 60
+    ) -> Bool {
+        openConnections == 0 && now.timeIntervalSince(lastActivity) >= timeout
     }
 
     private func startIdleQuitIfBackground() {
@@ -288,7 +297,7 @@ final class MCPAgentServer {
     }
 
     private func checkIdleQuit() async {
-        if Self.shouldQuit(lastActivity: lastActivity) {
+        if Self.shouldQuit(lastActivity: lastActivity, openConnections: connections.count) {
             NSApp.terminate(nil)
         }
     }
