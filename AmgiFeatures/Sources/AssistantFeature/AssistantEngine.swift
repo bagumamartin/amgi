@@ -122,8 +122,9 @@ final class AssistantEngine {
     private(set) var pendingConsent: AssistantProvider?
     var model: AssistantModel { providers.effectiveModel }
     var availability: AssistantModelAvailability { model.provider.isCloud ? .ready : FoundationModelService.availability }
-    /// Photos and PDFs need a cloud model.
-    var acceptsAttachments: Bool { model.provider.isCloud }
+    /// Photos and PDFs need a cloud model that takes them.
+    var acceptsAttachments: Bool { accepts(.image) || accepts(.pdf) }
+    func accepts(_ kind: AssistantAttachment.Kind) -> Bool { providers.accepts(ModelInput(kind), on: model) }
     var isBusy: Bool { phase != .idle }
     var transcript: String {
         turns.map { "You: \($0.prompt)\n\nAssistant: \($0.reply)" }.joined(separator: "\n\n")
@@ -214,7 +215,7 @@ final class AssistantEngine {
         draft = ""
         errorMessage = nil
         reaction = nil
-        let files = model.provider.isCloud ? attachments : []
+        let files = attachments.filter { providers.accepts(ModelInput($0.kind), on: model) }
         attachments = []
         let attached = contexts
         var turn = Turn(id: UUID(), prompt: prompt, attachments: files)
@@ -364,10 +365,17 @@ final class AssistantEngine {
     /// tool rounds — when it runs out the turn ends with a visible Continue
     /// action) and the retry policy (429/5xx/dropped streams, 3 attempts,
     /// never replaying committed tool calls).
-    private func generateInCloud(_ turn: Turn, model: AssistantModel) async throws {
+    private func generateInCloud(_ turn: Turn, model: AssistantModel, leftOut: Set<ModelInput> = []) async throws {
         // Engine-path gate: a cloud turn needs the provider's recorded
         // consent before any context is gathered or request built.
         try cloudConsent.requireConsent(for: model.provider)
+        // Only what this model takes goes out: listed, learned, or the
+        // provider's switches (see AssistantProviderStore.capabilities).
+        let capabilities = providers.capabilities(for: model)
+        let takesImages = capabilities.images == true
+        func accepted(_ files: [AssistantAttachment]) -> [AssistantAttachment] {
+            files.filter { capabilities[ModelInput($0.kind)] == true }
+        }
         let contexts = modelContexts
         toolbox.contexts = contexts
         toolbox.isCloud = true
@@ -390,27 +398,52 @@ final class AssistantEngine {
         var history: [CloudHistoryTurn] = []
         for (earlier, block) in zip(kept, blocks) {
             let resolved = try await imageContexts(block)
-            let images = try await cardMedia(for: earlier, contexts: resolved)
+            let images = takesImages ? try await cardMedia(for: earlier, contexts: resolved) : .textOnly
             update(earlier.id) { $0.info.contexts = resolved }
             history.append(CloudHistoryTurn(
-                prompt: earlier.prompt, attachments: earlier.attachments, reply: earlier.reply,
+                prompt: earlier.prompt, attachments: accepted(earlier.attachments), reply: earlier.reply,
                 context: images.appendingWarnings(to: AssistantInstructions.block(resolved, cloud: true)),
                 cardImages: images.images
             ))
         }
         current = try await imageContexts(current)
         update(turn.id) { $0.info.contexts = current }
-        let images = try await cardMedia(for: turn, contexts: current + retrieved)
-        let toolLines = registry.specs.map { "- \($0.name): \($0.description)" }
+        let images = takesImages ? try await cardMedia(for: turn, contexts: current + retrieved) : .textOnly
+        let usesTools = capabilities.tools == true
+        let toolLines = usesTools ? registry.specs.map { "- \($0.name): \($0.description)" } : []
+        let tools = usesTools ? registry.cloudTools() : []
+        let files = accepted(turn.attachments)
+        let allFiles = files + history.flatMap(\.attachments)
+        var sent: Set<ModelInput> = []
+        if allFiles.contains(where: { $0.kind == .image }) || !images.images.isEmpty || history.contains(where: { !$0.cardImages.isEmpty }) { sent.insert(.images) }
+        if allFiles.contains(where: { $0.kind == .pdf }) { sent.insert(.pdfs) }
+        if !tools.isEmpty { sent.insert(.tools) }
         let conversation = CloudConversation(
             model: model,
             instructions: AssistantInstructions.make(contexts + retrieved, cloud: true, inline: true, toolDescriptions: toolLines),
-            tools: registry.cloudTools(),
-            history: history, prompt: turn.prompt, attachments: turn.attachments,
+            tools: tools,
+            history: history, prompt: turn.prompt, attachments: files,
             context: images.appendingWarnings(to: AssistantInstructions.block(current + retrieved, cloud: true)),
             cardImages: images.images
         )
-        let (result, updated) = try await makeDriver(turnID: turn.id).run(conversation: conversation, provider: model.provider)
+        let result: CloudTurnDriver.Result
+        let updated: CloudConversation
+        do {
+            (result, updated) = try await makeDriver(turnID: turn.id).run(conversation: conversation, provider: model.provider)
+        } catch AssistantCloudError.http(let status, let message) where model.provider.isCustom {
+            // A custom model refused something it was sent. Learn it, and
+            // if nothing ran yet, send the turn again without it — once
+            // per input, with a note so nothing is dropped silently.
+            guard let input = ModelCapabilities.rejectedInput(status: status, message: message, sent: sent.subtracting(leftOut)) else {
+                throw AssistantCloudError.http(status, message)
+            }
+            providers.learn(model, rejects: input)
+            guard turns.first(where: { $0.id == turn.id })?.steps.isEmpty ?? false else {
+                throw AssistantCloudError.provider(code: nil, message: input.leftOutNote)
+            }
+            update(turn.id) { $0.reply += "_\(input.leftOutNote)_\n\n" }
+            return try await generateInCloud(turn, model: model, leftOut: leftOut.union([input]))
+        }
         loopConversations[turn.id] = result == .budgetExhausted ? updated : nil
         if result == .budgetExhausted {
             update(turn.id) { $0.continueOffered = true }
@@ -517,7 +550,7 @@ final class AssistantEngine {
             let request = try conversation.request(try await providers.credential(for: provider))
             do {
                 var text = prefix
-                for try await event in AssistantCloudClient.stream(request, provider: provider, consent: cloudConsent) {
+                for try await event in AssistantCloudClient.stream(request, provider: provider, format: conversation.endpoint.format, consent: cloudConsent) {
                     try Task.checkCancellation()
                     switch event {
                     case .text(let delta):
@@ -931,4 +964,19 @@ final class AssistantStore {
     func save() {
         try? JSONEncoder().encode(metadata).write(to: metadataURL, options: .atomic)
     }
+}
+
+extension ModelInput {
+    init(_ kind: AssistantAttachment.Kind) {
+        switch kind {
+        case .image: self = .images
+        case .pdf: self = .pdfs
+        }
+    }
+}
+
+extension AssistantCardMedia {
+    /// For a model that takes no images: the fields' text placeholders
+    /// stay in the context, no pixels go out.
+    static let textOnly = AssistantCardMedia(sources: [], images: [], warnings: [])
 }

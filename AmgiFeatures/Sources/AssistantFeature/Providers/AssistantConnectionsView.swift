@@ -3,16 +3,25 @@ import AmgiTheme
 import AmgiUI
 import SwiftUI
 
-/// Connected AI providers: ChatGPT (sign-in or API key) and Claude (API
-/// key). One panel, used by Settings and by the chat's model menu.
+/// Connected AI providers: ChatGPT (sign-in or API key), Claude (API key),
+/// and any providers the user added by base URL. One panel, used by
+/// Settings and by the chat's model menu.
 struct AssistantConnectionsPanel: View {
     @Environment(\.palette) private var palette
     @State private var sheet: Sheet?
     private var store: AssistantProviderStore { .shared }
 
-    enum Sheet: String, Identifiable {
+    enum Sheet: Identifiable {
         case openAI, anthropic
-        var id: String { rawValue }
+        /// Add (nil) or edit a custom provider.
+        case custom(CustomProviderConfig?)
+        var id: String {
+            switch self {
+            case .openAI: "openAI"
+            case .anthropic: "anthropic"
+            case .custom(let config): "custom.\(config?.id ?? "new")"
+            }
+        }
     }
 
     @AppStorage(AutomationPreferences.foundationModelsEnabledKey) private var appleEnabled = true
@@ -27,6 +36,17 @@ struct AssistantConnectionsPanel: View {
             Divider().padding(.leading, 72)
             anthropicRow
             anthropicConsentRow
+            ForEach(store.customProviders) { config in
+                Divider().padding(.leading, 72)
+                customRow(config)
+                if store.isConnected(config.provider) || store.hasCloudConsent(config.provider) {
+                    ConsentRow(provider: config.provider, consented: store.hasCloudConsent(config.provider)) {
+                        store.revokeCloudConsent(config.provider)
+                    }
+                }
+            }
+            Divider().padding(.leading, 72)
+            addProviderRow
         }
         .modifier(ChatGPTPlanWelcome(store: .shared))
         .sheet(item: $sheet) { sheet in
@@ -34,6 +54,7 @@ struct AssistantConnectionsPanel: View {
                 switch sheet {
                 case .openAI: ConnectOpenAISheet()
                 case .anthropic: APIKeySheet(provider: .anthropic)
+                case .custom(let config): CustomProviderSheet(existing: config)
                 }
             }
             .amgiSheetSize(.form)
@@ -149,6 +170,50 @@ struct AssistantConnectionsPanel: View {
                     .buttonStyle(.plain)
             }
         }
+    }
+}
+
+extension AssistantConnectionsPanel {
+    private func customRow(_ config: CustomProviderConfig) -> some View {
+        let provider = config.provider
+        let host = config.baseURL.host() ?? config.baseURL.absoluteString
+        return ConnectionRow(
+            provider: provider, title: config.name,
+            status: host,
+            busy: store.loading.contains(provider), error: store.lastError[provider]
+        ) {
+            Menu {
+                Button("Edit…", systemImage: "pencil") { sheet = .custom(config) }
+                Button("Refresh Models", systemImage: "arrow.clockwise") { Task { await store.refreshModels(provider) } }
+                Button("Remove Provider", systemImage: "trash", role: .destructive) { Task { await store.disconnect(provider) } }
+            } label: {
+                ConnectionButtonLabel(title: L10n.text("Manage"), prominent: false)
+            }
+            .menuIndicator(.hidden)
+            .buttonStyle(.plain)
+            .fixedSize()
+        }
+    }
+
+    private var addProviderRow: some View {
+        Button { sheet = .custom(nil) } label: {
+            HStack(spacing: AmgiSpacing.lg) {
+                Image(systemName: "plus")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(palette.textSecondary)
+                    .frame(width: 40, height: 40)
+                    .background(palette.background, in: RoundedRectangle(cornerRadius: 40 * 0.26, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Add a Provider").amgiFont(.bodyEmphasis).foregroundStyle(palette.textPrimary)
+                    Text("Any OpenAI- or Anthropic-compatible API").amgiFont(.caption).foregroundStyle(palette.textSecondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, AmgiSpacing.lg)
+            .padding(.vertical, AmgiSpacing.md)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

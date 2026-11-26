@@ -97,16 +97,34 @@ struct AssistantComposer: View {
             photoItems = []
             Task { await importPhotos(items) }
         }
-        .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: [.pdf, .image], allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: importableTypes, allowsMultipleSelection: true) { result in
             importFiles(result)
         }
         .onChange(of: engine.model) { _, model in
-            // Files can't go to Apple's model; say so rather than drop them silently.
-            if !model.provider.isCloud, !engine.attachments.isEmpty {
-                attachError = L10n.text("Photos and files go only to ChatGPT or Claude. They'll be left out on this model.")
+            // Files this model can't take are left out; say so rather than
+            // drop them silently.
+            if engine.attachments.contains(where: { !engine.accepts($0.kind) }) {
+                attachError = model.provider.isCloud
+                    ? L10n.text("This model doesn't take some of these files. They'll be left out.")
+                    : L10n.text("Photos and files need a cloud model. They'll be left out on this model.")
             } else {
                 attachError = nil
             }
+        }
+    }
+
+    private var importableTypes: [UTType] {
+        (engine.accepts(.pdf) ? [.pdf] : []) + (engine.accepts(.image) ? [.image] : [])
+    }
+
+    private var attachmentsFooter: String? {
+        switch (engine.accepts(.image), engine.accepts(.pdf)) {
+        case (true, true): nil
+        case (true, false): L10n.text("This model doesn't take PDFs")
+        case (false, true): L10n.text("This model doesn't take photos")
+        case (false, false): engine.model.provider.isCloud
+            ? L10n.text("This model takes text only")
+            : L10n.text("Photos and PDFs need a cloud model")
         }
     }
 
@@ -127,7 +145,7 @@ struct AssistantComposer: View {
                     .transition(.scale(scale: 0.9).combined(with: .opacity))
                 }
                 ForEach(engine.attachments) { attachment in
-                    AssistantAttachmentChip(name: attachment.name, kind: attachment.kind, thumbnail: attachment.thumbnail, dimmed: !engine.acceptsAttachments) {
+                    AssistantAttachmentChip(name: attachment.name, kind: attachment.kind, thumbnail: attachment.thumbnail, dimmed: !engine.accepts(attachment.kind)) {
                         withAnimation(AmgiMotion.quick) { engine.detach(attachment) }
                     }
                     .transition(.scale(scale: 0.9).combined(with: .opacity))
@@ -145,13 +163,11 @@ struct AssistantComposer: View {
             Button("Add Context…", systemImage: "plus.viewfinder", action: showContextPicker)
             Section {
                 Button("Photos", systemImage: "photo.on.rectangle") { showsPhotoPicker = true }
-                    .disabled(!engine.acceptsAttachments || engine.attachments.count >= AssistantAttachment.limit)
-                Button("Files", systemImage: "doc") { showsFileImporter = true }
+                    .disabled(!engine.accepts(.image) || engine.attachments.count >= AssistantAttachment.limit)
+                Button(engine.accepts(.pdf) ? "Files" : "Image Files", systemImage: "doc") { showsFileImporter = true }
                     .disabled(!engine.acceptsAttachments || engine.attachments.count >= AssistantAttachment.limit)
             } footer: {
-                if !engine.acceptsAttachments {
-                    Text("Photos and PDFs need ChatGPT or Claude")
-                }
+                if let note = attachmentsFooter { Text(note) }
             }
         } label: {
             Image(systemName: "plus")
@@ -339,7 +355,7 @@ struct AssistantModelMenu: View {
             Section("On This Device") {
                 choice(.onDevice, detail: FoundationModelService.availability == .ready ? nil : FoundationModelService.availability.detail)
             }
-            ForEach(AssistantProvider.allCases.filter { $0.isCloud && store.isConnected($0) }) { provider in
+            ForEach(store.connectedCloudProviders) { provider in
                 Section(provider.title) {
                     let models = store.models[provider] ?? []
                     if models.isEmpty {
@@ -356,7 +372,7 @@ struct AssistantModelMenu: View {
                 }
             }
             Section {
-                Button(store.hasCloudProvider ? "Manage Connections…" : "Connect ChatGPT or Claude…", systemImage: "link", action: showConnections)
+                Button(store.hasCloudProvider ? "Manage Connections…" : "Connect an AI Provider…", systemImage: "link", action: showConnections)
             }
         } label: {
             HStack(spacing: AmgiSpacing.xs) {

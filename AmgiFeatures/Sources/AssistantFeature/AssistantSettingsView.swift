@@ -110,7 +110,7 @@ public struct AssistantSettingsView: View {
     private var defaultModelRow: some View {
         let store = AssistantProviderStore.shared
         let current = store.effectiveModel
-        let connected = AssistantProvider.allCases.filter { $0.isCloud && store.isConnected($0) }
+        let connected = store.connectedCloudProviders
         return HStack(spacing: AmgiSpacing.md) {
             Text("New chats use")
                 .amgiFont(.body)

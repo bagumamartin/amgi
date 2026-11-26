@@ -3,7 +3,11 @@ import Foundation
 import Observation
 
 /// Where a reply is generated.
-enum AssistantProvider: String, Codable, CaseIterable, Identifiable, Sendable {
+///
+/// Encoded as its raw value (`"anthropic"`, `"custom.<id>"`), so stored
+/// selections, model catalogs and consent records written before custom
+/// providers existed decode unchanged.
+enum AssistantProvider: Hashable, Identifiable, Sendable, Codable, RawRepresentable {
     /// Apple's on-device model. Private, free, text only.
     case apple
     /// The user's ChatGPT plan, through Sign in with ChatGPT.
@@ -12,9 +16,54 @@ enum AssistantProvider: String, Codable, CaseIterable, Identifiable, Sendable {
     case openAI
     /// An Anthropic API key.
     case anthropic
+    /// A provider the user added: a ``CustomProviderConfig`` by its id.
+    case custom(String)
+
+    /// The fixed providers, in menu order. Custom ones come from the store.
+    static let builtIn: [AssistantProvider] = [.apple, .chatGPT, .openAI, .anthropic]
+
+    private static let customPrefix = "custom."
+
+    init?(rawValue: String) {
+        switch rawValue {
+        case "apple": self = .apple
+        case "chatGPT": self = .chatGPT
+        case "openAI": self = .openAI
+        case "anthropic": self = .anthropic
+        default:
+            guard rawValue.hasPrefix(Self.customPrefix), rawValue.count > Self.customPrefix.count else { return nil }
+            self = .custom(String(rawValue.dropFirst(Self.customPrefix.count)))
+        }
+    }
+
+    var rawValue: String {
+        switch self {
+        case .apple: "apple"
+        case .chatGPT: "chatGPT"
+        case .openAI: "openAI"
+        case .anthropic: "anthropic"
+        case .custom(let id): Self.customPrefix + id
+        }
+    }
+
+    /// Spelled out rather than synthesized, so the encoding is the raw
+    /// string and never the associated-value enum form.
+    init(from decoder: any Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        guard let value = Self(rawValue: raw) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Unknown provider \(raw)"))
+        }
+        self = value
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
 
     var id: String { rawValue }
     var isCloud: Bool { self != .apple }
+    var isCustom: Bool { if case .custom = self { true } else { false } }
 
     var title: String {
         switch self {
@@ -22,6 +71,7 @@ enum AssistantProvider: String, Codable, CaseIterable, Identifiable, Sendable {
         case .chatGPT: "ChatGPT"
         case .openAI: L10n.text("OpenAI API")
         case .anthropic: "Claude"
+        case .custom(let id): CustomProviderConfig.saved(id)?.name ?? L10n.text("Custom provider")
         }
     }
 
@@ -32,6 +82,7 @@ enum AssistantProvider: String, Codable, CaseIterable, Identifiable, Sendable {
         case .chatGPT: "bubble.left.and.text.bubble.right"
         case .openAI: "key"
         case .anthropic: "asterisk"
+        case .custom: "server.rack"
         }
     }
 }
@@ -55,23 +106,34 @@ final class AssistantProviderStore {
     private(set) var selection: AssistantModel
     private(set) var models: [AssistantProvider: [AssistantModel]]
     private(set) var connected: Set<AssistantProvider> = []
+    /// Providers the user added, in the order they were added.
+    private(set) var customProviders: [CustomProviderConfig] = []
     /// Providers whose cloud consent is recorded (App Store 5.1.2(i)).
     /// Mirror of ``AssistantCloudConsent`` so the UI observes changes.
     private(set) var cloudConsents: Set<AssistantProvider> = []
     private let cloudConsentStore = AssistantCloudConsent.shared
     private(set) var chatGPTEmail: String?
     private(set) var loading: Set<AssistantProvider> = []
+    /// What custom providers' models accept, by ``AssistantModel/id``:
+    /// what the service listed, and what a rejection taught. Built-in
+    /// providers take everything and are never recorded here.
+    private(set) var listedCapabilities: [String: ModelCapabilities]
+    private(set) var learnedCapabilities: [String: ModelCapabilities]
     var lastError: [AssistantProvider: String] = [:]
     /// The one-time welcome after the first ChatGPT sign-in.
     var showsPlanWelcome = false
 
     private static let selectionKey = "assistant.model.selection"
     private static let modelsKey = "assistant.model.catalog"
+    private static let listedKey = "assistant.model.listedCapabilities"
+    private static let learnedKey = "assistant.model.learnedCapabilities"
 
     private init() {
         let defaults = UserDefaults.standard
         selection = defaults.data(forKey: Self.selectionKey).flatMap { try? JSONDecoder().decode(AssistantModel.self, from: $0) } ?? .onDevice
         models = defaults.data(forKey: Self.modelsKey).flatMap { try? JSONDecoder().decode([AssistantProvider: [AssistantModel]].self, from: $0) } ?? [:]
+        listedCapabilities = defaults.data(forKey: Self.listedKey).flatMap { try? JSONDecoder().decode([String: ModelCapabilities].self, from: $0) } ?? [:]
+        learnedCapabilities = defaults.data(forKey: Self.learnedKey).flatMap { try? JSONDecoder().decode([String: ModelCapabilities].self, from: $0) } ?? [:]
         reloadConnections()
     }
 
@@ -82,6 +144,57 @@ final class AssistantProviderStore {
     }
 
     var hasCloudProvider: Bool { !connected.isEmpty }
+
+    /// Every connected cloud provider in menu order: built-ins, then custom.
+    var connectedCloudProviders: [AssistantProvider] {
+        (AssistantProvider.builtIn + customProviders.map(\.provider)).filter { $0.isCloud && connected.contains($0) }
+    }
+
+    // MARK: Capabilities
+
+    /// What `model` accepts. Apple's takes text only; OpenAI and Anthropic
+    /// take everything. A custom provider's model: a rejection it gave
+    /// first, then what its service listed, then the provider's switches.
+    func capabilities(for model: AssistantModel) -> ModelCapabilities {
+        switch model.provider {
+        case .apple: return .none
+        case .chatGPT, .openAI, .anthropic: return .all
+        case .custom(let id):
+            let fallback = customProviders.first { $0.id == id }?.fallback ?? CustomProviderConfig.defaultFallback
+            let learned = learnedCapabilities[model.id] ?? ModelCapabilities()
+            let listed = listedCapabilities[model.id] ?? ModelCapabilities()
+            return learned.filling(from: listed).filling(from: fallback)
+        }
+    }
+
+    func accepts(_ input: ModelInput, on model: AssistantModel) -> Bool {
+        capabilities(for: model)[input] ?? false
+    }
+
+    /// Whether the service itself said so (shown as "listed by …" in the UI).
+    func isListed(_ input: ModelInput, on model: AssistantModel) -> Bool {
+        learnedCapabilities[model.id]?[input] != nil || listedCapabilities[model.id]?[input] != nil
+    }
+
+    /// A model turned this input down: never send it to that model again,
+    /// until the user refreshes the provider's models.
+    func learn(_ model: AssistantModel, rejects input: ModelInput) {
+        guard model.provider.isCustom else { return }
+        learnedCapabilities[model.id, default: ModelCapabilities()][input] = false
+        persistCapabilities()
+    }
+
+    private func replaceCapabilities(for provider: AssistantProvider, listed: [String: ModelCapabilities]) {
+        let prefix = provider.rawValue + ":"
+        listedCapabilities = listedCapabilities.filter { !$0.key.hasPrefix(prefix) }.merging(listed) { $1 }
+        learnedCapabilities = learnedCapabilities.filter { !$0.key.hasPrefix(prefix) }
+        persistCapabilities()
+    }
+
+    private func persistCapabilities() {
+        UserDefaults.standard.set(try? JSONEncoder().encode(listedCapabilities), forKey: Self.listedKey)
+        UserDefaults.standard.set(try? JSONEncoder().encode(learnedCapabilities), forKey: Self.learnedKey)
+    }
 
     func isConnected(_ provider: AssistantProvider) -> Bool { provider == .apple || connected.contains(provider) }
 
@@ -97,8 +210,13 @@ final class AssistantProviderStore {
         chatGPTEmail = chatGPT?.email
         if AssistantKeychain.string(Self.keyAccount(.openAI)) != nil { next.insert(.openAI) }
         if AssistantKeychain.string(Self.keyAccount(.anthropic)) != nil { next.insert(.anthropic) }
+        // A custom provider is connected once saved: a local server may
+        // need no key at all.
+        customProviders = CustomProviderConfig.all()
+        next.formUnion(customProviders.map(\.provider))
         connected = next
-        cloudConsents = Set(AssistantProvider.allCases.filter { cloudConsentStore.hasConsent(for: $0) })
+        let all = AssistantProvider.builtIn + customProviders.map(\.provider)
+        cloudConsents = Set(all.filter { cloudConsentStore.hasConsent(for: $0) })
     }
 
     // MARK: Cloud consent (App Store 5.1.2(i))
@@ -161,11 +279,59 @@ final class AssistantProviderStore {
         }
     }
 
+    /// Adds or updates a custom provider. Lists the service's models with
+    /// the key first; a service without a usable `/models` is accepted when
+    /// the user typed model IDs. `apiKey` nil keeps a saved key on edit.
+    func saveCustom(_ config: CustomProviderConfig, apiKey: String?) async -> Bool {
+        let provider = config.provider
+        lastError[provider] = nil
+        loading.insert(provider)
+        defer { loading.remove(provider) }
+        let typedKey = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = typedKey ?? AssistantKeychain.string(Self.keyAccount(provider)) ?? ""
+        let list: [AssistantModel]
+        let listed: [String: ModelCapabilities]
+        do {
+            (list, listed) = try await Self.customCatalog(config, credential: .apiKey(key))
+        } catch {
+            lastError[provider] = Self.describe(error)
+            return false
+        }
+        if typedKey != nil {
+            guard AssistantKeychain.set(key.isEmpty ? nil : key, for: Self.keyAccount(provider)) else {
+                lastError[provider] = L10n.text("Couldn't save the key to the keychain.")
+                return false
+            }
+        }
+        var saved = CustomProviderConfig.all()
+        if let index = saved.firstIndex(where: { $0.id == config.id }) { saved[index] = config } else { saved.append(config) }
+        CustomProviderConfig.save(saved)
+        store(list, for: provider)
+        replaceCapabilities(for: provider, listed: listed)
+        reloadConnections()
+        if let first = list.first, selection.provider == .apple || (selection.provider == provider && !list.contains(selection)) {
+            select(first)
+        }
+        return true
+    }
+
+    func hasSavedKey(_ provider: AssistantProvider) -> Bool {
+        AssistantKeychain.string(Self.keyAccount(provider)) != nil
+    }
+
     func disconnect(_ provider: AssistantProvider) async {
         switch provider {
         case .apple: return
         case .chatGPT: await ChatGPTAuth.shared.signOut()
         case .openAI, .anthropic: AssistantKeychain.set(nil as String?, for: Self.keyAccount(provider))
+        case .custom(let id):
+            AssistantKeychain.set(nil as String?, for: Self.keyAccount(provider))
+            CustomProviderConfig.save(CustomProviderConfig.all().filter { $0.id != id })
+            // A removed provider's consent must not carry over to one
+            // added later; the id never repeats, but clear it anyway.
+            revokeCloudConsent(provider)
+            replaceCapabilities(for: provider, listed: [:])
+            lastError[provider] = nil
         }
         models[provider] = nil
         persistModels()
@@ -178,7 +344,15 @@ final class AssistantProviderStore {
         loading.insert(provider)
         defer { loading.remove(provider) }
         do {
-            let list = try await Self.fetchModels(provider, credential: try await credential(for: provider))
+            let list: [AssistantModel]
+            if case .custom(let id) = provider, let config = customProviders.first(where: { $0.id == id }) {
+                let catalog = try await Self.customCatalog(config, credential: try await credential(for: provider))
+                list = catalog.models
+                // A refresh is also how a wrongly learned limit gets undone.
+                replaceCapabilities(for: provider, listed: catalog.capabilities)
+            } else {
+                list = try await Self.fetchModels(provider, credential: try await credential(for: provider))
+            }
             store(list, for: provider)
             if selectFirst || (selection.provider == provider && !list.contains(selection)), let first = list.first {
                 select(first)
@@ -213,6 +387,11 @@ final class AssistantProviderStore {
         case .openAI, .anthropic:
             guard let key = AssistantKeychain.string(Self.keyAccount(provider)) else { throw AssistantCloudError.notConnected(provider) }
             return .apiKey(key)
+        case .custom:
+            guard connected.contains(provider) else { throw AssistantCloudError.notConnected(provider) }
+            // Keyless is valid (Ollama, LM Studio); the request then sends
+            // no auth header.
+            return .apiKey(AssistantKeychain.string(Self.keyAccount(provider)) ?? "")
         }
     }
 
@@ -221,6 +400,10 @@ final class AssistantProviderStore {
     // MARK: Model lists
 
     private static func fetchModels(_ provider: AssistantProvider, credential: Credential) async throws -> [AssistantModel] {
+        if case .custom(let id) = provider {
+            guard let config = CustomProviderConfig.saved(id) else { throw AssistantCloudError.notConnected(provider) }
+            return try await customCatalog(config, credential: credential).models
+        }
         var request: URLRequest
         switch provider {
         case .anthropic:
@@ -261,6 +444,60 @@ final class AssistantProviderStore {
             return (id, entry["created"] as? Double ?? 0)
         }
         return chat.sorted { $0.1 > $1.1 }.map { AssistantModel(provider: provider, slug: $0.0, name: Self.prettyName($0.0)) }
+    }
+
+    /// A custom provider's models: the IDs the user typed first, then what
+    /// `GET {base}/models` lists (OpenAI's `data[].id`, Anthropic's
+    /// `display_name`, Ollama's `models[].name`). A failed or empty list is
+    /// fine when the user typed IDs; otherwise its error is the answer.
+    static func customCatalog(
+        _ config: CustomProviderConfig, credential: Credential
+    ) async throws -> (models: [AssistantModel], capabilities: [String: ModelCapabilities]) {
+        let provider = config.provider
+        let manual = config.manualModels.map { AssistantModel(provider: provider, slug: $0, name: $0) }
+        var request = URLRequest(url: config.endpoint.modelsURL)
+        request.timeoutInterval = 20
+        CloudConversation.authorize(&request, format: config.format, credential: credential)
+        var listed: [(model: AssistantModel, capabilities: ModelCapabilities)] = []
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard status == 200 else { throw AssistantCloudError.http(status, CloudErrorText.message(in: data)) }
+            listed = parseCatalog(data, provider: provider)
+        } catch {
+            if manual.isEmpty { throw error }
+        }
+        let manualSlugs = Set(manual.map(\.slug))
+        let all = manual + listed.map(\.model).filter { !manualSlugs.contains($0.slug) }
+        guard !all.isEmpty else {
+            throw AssistantCloudError.provider(code: nil, message: L10n.text("The service listed no models. Add the model IDs you want to use."))
+        }
+        var capabilities: [String: ModelCapabilities] = [:]
+        for entry in listed where !entry.capabilities.isEmpty { capabilities[entry.model.id] = entry.capabilities }
+        // Local servers say nothing in the compatible list; ask natively.
+        let unknown = all.filter { capabilities[$0.id] == nil }.map(\.slug)
+        if !unknown.isEmpty {
+            for (slug, probed) in await LocalCapabilityProbe.probe(config.baseURL, models: unknown) {
+                capabilities[AssistantModel(provider: provider, slug: slug, name: slug).id] = probed
+            }
+        }
+        return (all, capabilities)
+    }
+
+    nonisolated static func parseModelList(_ data: Data, provider: AssistantProvider) -> [AssistantModel] {
+        parseCatalog(data, provider: provider).map(\.model)
+    }
+
+    nonisolated static func parseCatalog(_ data: Data, provider: AssistantProvider) -> [(model: AssistantModel, capabilities: ModelCapabilities)] {
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        let entries = (json["data"] as? [[String: Any]]) ?? (json["models"] as? [[String: Any]]) ?? []
+        var seen = Set<String>()
+        return entries.compactMap { entry in
+            guard let slug = (entry["id"] as? String) ?? (entry["name"] as? String) ?? (entry["model"] as? String),
+                  !slug.isEmpty, seen.insert(slug).inserted else { return nil }
+            let name = (entry["display_name"] as? String) ?? (entry["name"] as? String).flatMap { $0 == slug ? nil : $0 } ?? slug
+            return (AssistantModel(provider: provider, slug: slug, name: name), ModelCapabilities.parse(entry))
+        }
     }
 
     /// "gpt-5.1-mini" → "GPT-5.1 Mini".

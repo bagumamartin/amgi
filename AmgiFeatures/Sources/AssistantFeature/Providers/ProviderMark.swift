@@ -44,9 +44,24 @@ struct ProviderMark: View {
                     .foregroundStyle(Self.claudeTerracotta)
                     .frame(width: size, height: size)
                     .background(Self.claudeIvory, in: tile)
+            case .custom:
+                // No brand to borrow: the provider's initial on a neutral
+                // tile, so two custom rows still tell apart at a glance.
+                Text(Self.initial(of: provider))
+                    .font(.system(size: size * 0.45, weight: .semibold, design: .rounded))
+                    .foregroundStyle(palette.textPrimary)
+                    .frame(width: size, height: size)
+                    .background(palette.background, in: tile)
+                    .overlay { tile.strokeBorder(palette.separator, lineWidth: 0.5) }
             }
         }
         .accessibilityHidden(true)
+    }
+}
+
+extension ProviderMark {
+    static func initial(of provider: AssistantProvider) -> String {
+        provider.title.first(where: \.isLetter).map { String($0).uppercased() } ?? "•"
     }
 }
 
@@ -78,6 +93,8 @@ struct ProviderGlyph: View {
             ChatGPTLogo(size: size)
         case .anthropic:
             ClaudeLogo(size: size).foregroundStyle(ProviderMark.claudeTerracotta)
+        case .custom:
+            Image(systemName: "server.rack").font(.system(size: size * 0.85, weight: .semibold))
         }
     }
 }

@@ -97,6 +97,8 @@ enum CloudStreamEvent: Sendable {
 /// Built per turn from the chat's history; tool rounds append to it.
 struct CloudConversation: Sendable {
     let model: AssistantModel
+    /// Where requests go and in which shape. Resolved once, at build time.
+    let endpoint: CloudEndpoint
     let instructions: String
     let tools: [CloudTool]
     private(set) var input: [JSONValue] = []
@@ -105,10 +107,17 @@ struct CloudConversation: Sendable {
     var includeReasoning = true
 
     init(
-        model: AssistantModel, instructions: String, tools: [CloudTool], history: [CloudHistoryTurn],
+        model: AssistantModel, endpoint: CloudEndpoint? = nil, instructions: String, tools: [CloudTool], history: [CloudHistoryTurn],
         prompt: String, attachments: [AssistantAttachment], context: String = "", cardImages: [AssistantAttachment] = []
     ) {
         self.model = model
+        // A provider removed mid-chat resolves to nil; its request then
+        // fails as not connected rather than going anywhere.
+        self.endpoint = endpoint ?? CloudEndpoint.resolve(model.provider) ?? .openAI
+        self.isOrphaned = endpoint == nil && CloudEndpoint.resolve(model.provider) == nil
+        // Third-party Responses servers rarely accept OpenAI's encrypted
+        // reasoning include; don't ask them for it.
+        self.includeReasoning = !model.provider.isCustom
         self.instructions = instructions
         self.tools = tools
         for turn in history {
@@ -118,7 +127,10 @@ struct CloudConversation: Sendable {
         input.append(userMessage(prompt, attachments, context: context, cardImages: cardImages))
     }
 
-    private var isAnthropic: Bool { model.provider == .anthropic }
+    private let isOrphaned: Bool
+    private var format: CloudWireFormat { endpoint.format }
+    private var isAnthropic: Bool { format == .anthropicMessages }
+    private var isChat: Bool { format == .chatCompletions }
 
     // MARK: Messages
 
@@ -126,6 +138,7 @@ struct CloudConversation: Sendable {
     /// what the user typed — so the context reads as material the message
     /// is about, not as part of what they said.
     private func userMessage(_ text: String, _ attachments: [AssistantAttachment], context: String = "", cardImages: [AssistantAttachment] = []) -> JSONValue {
+        if isChat { return chatUserMessage(text, attachments, context: context, cardImages: cardImages) }
         var parts: [JSONValue] = []
         for attachment in attachments {
             switch (isAnthropic, attachment.kind) {
@@ -155,6 +168,32 @@ struct CloudConversation: Sendable {
         return ["role": "user", "content": .array(parts)]
     }
 
+    /// Chat Completions: `image_url` and `file` parts, or a plain string
+    /// when the message is text only — some compatible servers accept
+    /// nothing else.
+    private func chatUserMessage(_ text: String, _ attachments: [AssistantAttachment], context: String, cardImages: [AssistantAttachment]) -> JSONValue {
+        var parts: [JSONValue] = []
+        func image(_ attachment: AssistantAttachment) -> JSONValue {
+            ["type": "image_url", "image_url": ["url": .string(attachment.dataURL)]]
+        }
+        for attachment in attachments {
+            switch attachment.kind {
+            case .image: parts.append(image(attachment))
+            case .pdf: parts.append(["type": "file", "file": ["filename": .string(attachment.name), "file_data": .string(attachment.dataURL)]])
+            }
+        }
+        for card in cardImages {
+            parts.append(["type": "text", "text": .string("Card image: \(card.name). This is the image referenced in the attached card fields.")])
+            parts.append(image(card))
+        }
+        if !context.isEmpty { parts.append(["type": "text", "text": .string(context)]) }
+        parts.append(["type": "text", "text": .string(text)])
+        if parts.allSatisfy({ $0["type"]?.string == "text" }) {
+            return ["role": "user", "content": .string(parts.compactMap { $0["text"]?.string }.joined(separator: "\n\n"))]
+        }
+        return ["role": "user", "content": .array(parts)]
+    }
+
     private func assistantText(_ text: String) -> JSONValue {
         isAnthropic
             ? ["role": "assistant", "content": [["type": "text", "text": .string(text.isEmpty ? "…" : text)]]]
@@ -163,7 +202,14 @@ struct CloudConversation: Sendable {
 
     /// Records the model's output and what the tools answered.
     mutating func append(_ round: CloudRound, results: [(CloudToolCall, String)]) {
-        if isAnthropic {
+        if isChat {
+            // The assistant message with its tool_calls, then one `tool`
+            // message per result.
+            input.append(contentsOf: round.items)
+            for (call, output) in results {
+                input.append(["role": "tool", "tool_call_id": .string(call.id), "content": .string(output)])
+            }
+        } else if isAnthropic {
             input.append(["role": "assistant", "content": .array(round.items)])
             input.append(["role": "user", "content": .array(results.map { call, output in
                 ["type": "tool_result", "tool_use_id": .string(call.id), "content": .string(output)]
@@ -184,13 +230,39 @@ struct CloudConversation: Sendable {
 
     // MARK: Request
 
-    func request(_ credential: AssistantProviderStore.Credential) throws -> URLRequest {
-        var request: URLRequest
-        var body: [String: JSONValue]
-        if isAnthropic {
-            request = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
-            if case .apiKey(let key) = credential { request.setValue(key, forHTTPHeaderField: "x-api-key") }
+    /// The auth headers each format expects. An empty key sends none —
+    /// local servers (Ollama, LM Studio) take unauthenticated requests.
+    static func authorize(_ request: inout URLRequest, format: CloudWireFormat, credential: AssistantProviderStore.Credential) {
+        switch (format, credential) {
+        case (.anthropicMessages, .apiKey(let key)):
+            if !key.isEmpty { request.setValue(key, forHTTPHeaderField: "x-api-key") }
             request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        case (.anthropicMessages, .bearer(let token)):
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        case (_, .apiKey(let token)), (_, .bearer(let token)):
+            if !token.isEmpty { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        }
+    }
+
+    func request(_ credential: AssistantProviderStore.Credential) throws -> URLRequest {
+        if isOrphaned { throw AssistantCloudError.notConnected(model.provider) }
+        var request = URLRequest(url: endpoint.inferenceURL)
+        Self.authorize(&request, format: format, credential: credential)
+        var body: [String: JSONValue]
+        if isChat {
+            body = [
+                "model": .string(model.slug),
+                "messages": .array([["role": "system", "content": .string(instructions)]] + input),
+                "stream": true,
+            ]
+            if !tools.isEmpty {
+                // No `strict`: outside OpenAI it is often rejected as unknown.
+                body["tools"] = .array(tools.map {
+                    ["type": "function", "function": ["name": .string($0.name), "description": .string($0.description), "parameters": $0.parameters]]
+                })
+            }
+        } else if isAnthropic {
             body = [
                 "model": .string(model.slug),
                 "system": .string(instructions),
@@ -202,10 +274,6 @@ struct CloudConversation: Sendable {
                 body["tools"] = .array(tools.map { ["name": .string($0.name), "description": .string($0.description), "input_schema": $0.parameters] })
             }
         } else {
-            request = URLRequest(url: URL(string: "https://api.openai.com/v1/responses")!)
-            switch credential {
-            case .apiKey(let token), .bearer(let token): request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-            }
             body = [
                 "model": .string(model.slug),
                 "instructions": .string(instructions),
@@ -237,8 +305,11 @@ enum AssistantCloudClient {
     /// The consent gate sits at the network layer too: without a recorded
     /// consent for the provider the stream refuses before any request is
     /// sent, so no caller can bypass it.
-    static func stream(_ request: URLRequest, provider: AssistantProvider, consent: AssistantCloudConsent = .shared) -> AsyncThrowingStream<CloudStreamEvent, any Error> {
-        AsyncThrowingStream { continuation in
+    static func stream(
+        _ request: URLRequest, provider: AssistantProvider, format: CloudWireFormat? = nil, consent: AssistantCloudConsent = .shared
+    ) -> AsyncThrowingStream<CloudStreamEvent, any Error> {
+        let format = format ?? CloudEndpoint.resolve(provider)?.format ?? .responses
+        return AsyncThrowingStream { continuation in
             let task = Task.detached(priority: .userInitiated) {
                 do {
                     try consent.requireConsent(for: provider)
@@ -249,12 +320,13 @@ enum AssistantCloudClient {
                         for try await byte in bytes { data.append(byte); if data.count > 64_000 { break } }
                         throw AssistantCloudError.http(status, CloudErrorText.message(in: data))
                     }
-                    var parser = provider == .anthropic ? StreamParser.anthropic() : StreamParser.openAI()
+                    var parser = StreamParser(format: format)
                     for try await line in bytes.lines {
                         try Task.checkCancellation()
                         guard line.hasPrefix("data:") else { continue }
                         let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
-                        guard payload != "[DONE]", let event = JSONValue.parse(payload) else { continue }
+                        if payload == "[DONE]" { parser.done(); if parser.isFinished { break } else { continue } }
+                        guard let event = JSONValue.parse(payload) else { continue }
                         if let text = try parser.consume(event) { continuation.yield(.text(text)) }
                         if parser.isFinished { break }
                     }
@@ -271,24 +343,78 @@ enum AssistantCloudClient {
 }
 
 /// Reads one provider's SSE events into text deltas and a ``CloudRound``.
-private struct StreamParser {
-    enum Format { case openAI, anthropic }
-    let format: Format
+struct StreamParser {
+    let format: CloudWireFormat
     var round = CloudRound()
     var isFinished = false
     // Anthropic content blocks by index, and tool input JSON as it arrives.
     private var blocks: [Int: JSONValue] = [:]
     private var partialInput: [Int: String] = [:]
 
-    static func openAI() -> StreamParser { StreamParser(format: .openAI) }
-    static func anthropic() -> StreamParser { StreamParser(format: .anthropic) }
+    // Chat Completions tool calls by index, assembled from fragments.
+    private var chatCalls: [Int: (id: String, name: String, arguments: String)] = [:]
+
+    init(format: CloudWireFormat) { self.format = format }
 
     /// Returns visible text to append, if the event carried any.
     mutating func consume(_ event: JSONValue) throws -> String? {
         switch format {
-        case .openAI: try consumeOpenAI(event)
-        case .anthropic: try consumeAnthropic(event)
+        case .responses: try consumeOpenAI(event)
+        case .anthropicMessages: try consumeAnthropic(event)
+        case .chatCompletions: try consumeChat(event)
         }
+    }
+
+    /// The `[DONE]` sentinel. Ends a Chat Completions stream (some servers
+    /// send it without a finish_reason); the other formats ignore it.
+    mutating func done() {
+        guard format == .chatCompletions, !isFinished else { return }
+        finishChat()
+    }
+
+    private mutating func consumeChat(_ event: JSONValue) throws -> String? {
+        if let error = event["error"], error != .null {
+            throw AssistantCloudError.provider(code: error["code"]?.string ?? error["type"]?.string,
+                                               message: error["message"]?.string ?? error.string ?? L10n.text("The model returned an error."))
+        }
+        guard let choice = event["choices"]?.array?.first else { return nil }
+        var visible: String?
+        if let delta = choice["delta"] {
+            if let text = delta["content"]?.string, !text.isEmpty {
+                round.text += text
+                visible = text
+            }
+            for (offset, fragment) in (delta["tool_calls"]?.array ?? []).enumerated() {
+                let index = fragment["index"].flatMap(Self.int) ?? offset
+                var call = chatCalls[index] ?? (id: "", name: "", arguments: "")
+                if let id = fragment["id"]?.string, !id.isEmpty { call.id = id }
+                if let name = fragment["function"]?["name"]?.string { call.name += name }
+                if let arguments = fragment["function"]?["arguments"]?.string { call.arguments += arguments }
+                chatCalls[index] = call
+            }
+        }
+        if choice["finish_reason"]?.string != nil {
+            finishChat()
+        }
+        return visible
+    }
+
+    /// Turns the assembled text and calls into the round, plus the one
+    /// assistant message that replays them.
+    private mutating func finishChat() {
+        isFinished = true
+        var calls: [JSONValue] = []
+        for index in chatCalls.keys.sorted() {
+            guard let fragment = chatCalls[index], !fragment.name.isEmpty else { continue }
+            // Some local servers send no id; the reply must still pair up.
+            let id = fragment.id.isEmpty ? "call_\(index)" : fragment.id
+            let arguments = fragment.arguments.isEmpty ? "{}" : fragment.arguments
+            round.calls.append(CloudToolCall(id: id, name: fragment.name, arguments: arguments))
+            calls.append(["id": .string(id), "type": "function", "function": ["name": .string(fragment.name), "arguments": .string(arguments)]])
+        }
+        var message: [String: JSONValue] = ["role": "assistant", "content": round.text.isEmpty ? .null : .string(round.text)]
+        if !calls.isEmpty { message["tool_calls"] = .array(calls) }
+        round.items = [.object(message)]
     }
 
     private mutating func consumeOpenAI(_ event: JSONValue) throws -> String? {
