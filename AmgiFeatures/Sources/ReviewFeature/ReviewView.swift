@@ -77,16 +77,13 @@ package struct ReviewView: View {
             showNextReviewTime: showNextReviewTime,
             destination: $destination,
             onDismiss: dismiss,
-            onAskAI: { showAssistant = true }
+            onAskAI: showAssistant ? nil : { showAssistant = true }
         )
-        .sheet(isPresented: $showAssistant) {
-            StudyAssistantView(
-                contexts: [.card(noteID: session.currentNote?.id.rawValue, deckID: deckId.rawValue)],
-                onNoteSaved: { Task { await session.refreshAfterEdit() } }
-            )
-            .presentationDetents([.large])
-            .amgiSheetSize(.large)
-        }
+        .assistantPanel(
+            isPresented: $showAssistant,
+            contexts: currentAssistantContexts,
+            onNoteSaved: { Task { await session.refreshAfterEdit() } }
+        )
         .task {
             ReviewAudioSession.apply(playInSilent: playAudioInSilentMode)
             // A post-review flush may be sleeping toward launch; drop it so
@@ -129,6 +126,17 @@ package struct ReviewView: View {
                 await WidgetRefreshCoordinator.shared.refreshNow()
             }
         }
+    }
+
+    private var currentAssistantContexts: [AssistantContext] {
+        let activeDeck = session.activeDeckName.isEmpty ? session.deckName : session.activeDeckName
+        return [
+            .card(
+                noteID: session.currentNote?.id.rawValue,
+                deckID: deckId.rawValue,
+                deckName: activeDeck.isEmpty ? nil : activeDeck
+            )
+        ]
     }
 
     private func endReview() {

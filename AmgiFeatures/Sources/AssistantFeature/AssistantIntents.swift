@@ -493,10 +493,10 @@ final class AssistantToolbox {
             if !front.isEmpty {
                 resolved.title = String(front.prefix(60)) + (front.count > 60 ? "…" : "")
             }
-            let deckName = await deckName(context.deckID ?? 0)
-            resolved.subtitle = context.type == .review
-                ? (deckName.map { L10n.text("Reviewing in \($0)") } ?? L10n.text("Card in review"))
-                : (deckName.map { L10n.text("\(type.name) in \($0)") } ?? type.name)
+            let resolvedDeck = await deckName(context.deckID ?? 0)
+            let formattedDeck = (resolvedDeck.flatMap { $0.isEmpty ? nil : AssistantContext.formattedDeckPath($0) })
+                ?? (context.subtitle.isEmpty ? nil : AssistantContext.formattedDeckPath(context.subtitle))
+            resolved.subtitle = formattedDeck ?? (context.type == .review ? "" : type.name)
         case .deck:
             guard let id = context.deckID, let tree = try? await decks.fetchTree(),
                   let node = Self.flatten(tree).first(where: { $0.id.rawValue == id }) else { return context }

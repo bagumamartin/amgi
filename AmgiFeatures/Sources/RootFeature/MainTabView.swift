@@ -66,6 +66,7 @@ struct MainTabView: View {
     let onSelectStudyDeck: (DeckID) -> Void
     let onPullCooling: () -> Void
     let onOpenAssistant: @MainActor ([AssistantContext]) -> Void
+    var onScreenContextChange: (([AssistantContext]) -> Void)? = nil
     var assistantIsPresented = false
     @State private var screenContext: [AssistantContext] = []
     @State private var entryPlacement: AssistantEntryPlacement = .standard
@@ -191,13 +192,20 @@ struct MainTabView: View {
             }
         }
         .environment(\.assistantOpener, AssistantOpener(onOpenAssistant))
-        .onPreferenceChange(AssistantScreenContextKey.self) { screenContext = $0 }
+        .onPreferenceChange(AssistantScreenContextKey.self) { next in
+            screenContext = next
+            onScreenContextChange?(next.isEmpty ? [sectionContext] : next)
+        }
         .onPreferenceChange(AssistantEntryPlacementKey.self) { entryPlacement = $0 }
-        .onAppear { sceneActions.presentSettings = { accountDestination = .settings } }
+        .onAppear {
+            sceneActions.presentSettings = { accountDestination = .settings }
+            onScreenContextChange?(screenContext.isEmpty ? [sectionContext] : screenContext)
+        }
         .sheet(item: $captureKind) { QuickCaptureView(kind: $0).amgiSheetSize(.form) }
         .onChange(of: selection) { oldValue, newValue in
             screenContext = []
             showsCaptureOptions = false
+            onScreenContextChange?([sectionContext])
             if newValue == .browse, oldValue != .browse {
                 previousSection = oldValue
             }

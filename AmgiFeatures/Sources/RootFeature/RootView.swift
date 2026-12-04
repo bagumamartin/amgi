@@ -58,6 +58,7 @@ public struct RootView: View {
     @State private var pendingExport: ExportRequest?
     @State private var appNavigation = AppNavigationCoordinator.shared
     @State private var assistantSheet: AssistantSheetRequest?
+    @State private var liveScreenContexts: [AssistantContext] = []
     @State private var sceneActions = RootSceneActions()
     @State private var syncRequest = 0
     @State private var isUITesting = ProcessInfo.processInfo.arguments.contains("--ui-testing")
@@ -401,6 +402,9 @@ public struct RootView: View {
             onOpenAssistant: { context in
                 assistantSheet = AssistantSheetRequest(prompt: nil, contexts: context)
             },
+            onScreenContextChange: { contexts in
+                liveScreenContexts = contexts
+            },
             assistantIsPresented: assistantSheet != nil
         )
         .alert(
@@ -507,7 +511,17 @@ public struct RootView: View {
             )
             .amgiSheetSize(.form)
         }
-        .modifier(AssistantPresentation(request: $assistantSheet, onDismiss: { presentNavigationRequestIfPossible() }, onRoute: handleAssistantRoute, onOpenNote: handleAssistantNote))
+        .assistantPanel(
+            isPresented: Binding(
+                get: { assistantSheet != nil },
+                set: { if !$0 { assistantSheet = nil } }
+            ),
+            initialPrompt: assistantSheet?.prompt,
+            contexts: liveScreenContexts.isEmpty ? (assistantSheet?.contexts ?? [.collection]) : liveScreenContexts,
+            onDismiss: { presentNavigationRequestIfPossible() },
+            onRoute: handleAssistantRoute,
+            onOpenNote: handleAssistantNote
+        )
         .fullScreenCover(item: $pendingReviewDeckId) { deckId in
             let profile = AccountStore.shared.selectedContext
             let deckEntity = DeckEntity(
@@ -559,88 +573,4 @@ private struct AssistantSheetRequest: Identifiable {
     let prompt: String?
     let contexts: [AssistantContext]
     init(prompt: String?, contexts: [AssistantContext] = [.collection]) { self.prompt = prompt; self.contexts = contexts }
-}
-
-private struct AssistantPresentation: ViewModifier {
-    @Binding var request: AssistantSheetRequest?
-    let onDismiss: () -> Void
-    let onRoute: @MainActor (AssistantRoute) -> Void
-    let onOpenNote: (AssistantCitation) -> Void
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var panelSize = CGSize(width: 440, height: 640)
-    @State private var resizeOrigin: CGSize?
-
-    private var floats: Bool {
-        #if os(macOS)
-        true
-        #else
-        horizontalSizeClass != .compact
-        #endif
-    }
-    private func close() {
-        request = nil
-        if floats { onDismiss() } // Compact sheets invoke their own onDismiss.
-    }
-
-    @ViewBuilder private func surface(_ request: AssistantSheetRequest) -> some View {
-        StudyAssistantView(initialPrompt: request.prompt, contexts: request.contexts, onRoute: onRoute, onOpenNote: onOpenNote, onClose: close)
-    }
-
-    func body(content: Content) -> some View {
-        Group {
-            #if os(macOS)
-            floating(content)
-            #else
-            if floats { floating(content) }
-            else {
-                content.sheet(item: $request, onDismiss: onDismiss) { request in
-                    surface(request)
-                        .presentationDetents([.large])
-                        .presentationDragIndicator(.visible)
-                        .presentationCornerRadius(32)
-                }
-            }
-            #endif
-        }
-    }
-
-    private func floating(_ content: Content) -> some View {
-        content.overlay(alignment: .bottomTrailing) {
-            GeometryReader { geometry in
-                if let request {
-                    let width = min(panelSize.width, max(0, geometry.size.width - 32))
-                    let height = min(panelSize.height, max(0, geometry.size.height - 32))
-                    surface(request)
-                        .frame(width: width, height: height)
-                        .clipShape(.rect(cornerRadius: 28))
-                        .overlay { RoundedRectangle(cornerRadius: 28).strokeBorder(.primary.opacity(0.08), lineWidth: 1) }
-                        .shadow(color: .black.opacity(0.13), radius: 20, x: 0, y: 8)
-                        #if os(macOS)
-                        .overlay(alignment: .bottomLeading) {
-                            Image(systemName: "arrow.up.right.and.arrow.down.left")
-                                .font(.caption2).foregroundStyle(.tertiary)
-                                .frame(width: 28, height: 28).contentShape(Rectangle())
-                                .gesture(DragGesture(minimumDistance: 2)
-                                    .onChanged { value in
-                                        if resizeOrigin == nil { resizeOrigin = panelSize }
-                                        guard let origin = resizeOrigin else { return }
-                                        panelSize = CGSize(width: min(700, max(360, origin.width - value.translation.width)), height: max(380, origin.height - value.translation.height))
-                                    }.onEnded { _ in resizeOrigin = nil })
-                                .accessibilityLabel("Resize assistant")
-                                .accessibilityAdjustableAction { direction in
-                                    let delta: CGFloat = direction == .increment ? 40 : -40
-                                    panelSize.width = min(700, max(360, panelSize.width + delta))
-                                    panelSize.height = max(380, panelSize.height + delta)
-                                }
-                        }
-                        #endif
-                        .padding(16)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                        .transition(reduceMotion ? .opacity : .scale(scale: 0.96, anchor: .bottomTrailing).combined(with: .opacity))
-                }
-            }
-        }
-        .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: request?.id)
-    }
 }

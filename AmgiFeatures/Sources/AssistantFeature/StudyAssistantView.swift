@@ -22,6 +22,7 @@ public struct StudyAssistantView: View {
     private let onOpenNote: (@MainActor (AssistantCitation) -> Void)?
     private let onClose: (@MainActor () -> Void)?
     private let onNoteSaved: (@MainActor () -> Void)?
+    private let externalEngine: Binding<AssistantEngine?>?
 
     public init(
         initialPrompt: String? = nil, contexts: [AssistantContext] = [.collection],
@@ -33,14 +34,33 @@ public struct StudyAssistantView: View {
         self.initialPrompt = initialPrompt; self.contexts = contexts
         self.onRoute = onRoute; self.onOpenNote = onOpenNote; self.onClose = onClose
         self.onNoteSaved = onNoteSaved
+        self.externalEngine = nil
+    }
+
+    init(
+        initialPrompt: String? = nil, contexts: [AssistantContext] = [.collection],
+        onRoute: (@MainActor (AssistantRoute) -> Void)? = nil,
+        onOpenNote: (@MainActor (AssistantCitation) -> Void)? = nil,
+        onClose: (@MainActor () -> Void)? = nil,
+        onNoteSaved: (@MainActor () -> Void)? = nil,
+        externalEngine: Binding<AssistantEngine?>?
+    ) {
+        self.initialPrompt = initialPrompt; self.contexts = contexts
+        self.onRoute = onRoute; self.onOpenNote = onOpenNote; self.onClose = onClose
+        self.onNoteSaved = onNoteSaved
+        self.externalEngine = externalEngine
+    }
+
+    private var activeEngine: AssistantEngine? {
+        externalEngine?.wrappedValue ?? engine
     }
 
     public var body: some View {
         Group {
-            if let engine {
-                AssistantChatView(engine: engine, openNote: { citation in
-                    engine.stop(); close(); (onOpenNote ?? sceneNavigation.note)(citation)
-                }, close: { engine.stop(); close() })
+            if let activeEngine {
+                AssistantChatView(engine: activeEngine, openNote: { citation in
+                    activeEngine.stop(); close(); (onOpenNote ?? sceneNavigation.note)(citation)
+                }, close: { activeEngine.stop(); close() })
             } else if let loadError {
                 ContentUnavailableView("Assistant could not open", systemImage: "exclamationmark.bubble", description: Text(loadError))
                     .overlay(alignment: .topTrailing) { Button("Close", action: close).padding() }
@@ -49,6 +69,11 @@ public struct StudyAssistantView: View {
             }
         }
         .task {
+            if let existing = externalEngine?.wrappedValue {
+                engine = existing
+                await existing.updateLiveContext(contexts)
+                return
+            }
             guard engine == nil else { return }
             do {
                 let created = try AssistantEngine(contexts: contexts)
@@ -61,12 +86,19 @@ public struct StudyAssistantView: View {
                 }
                 if let onNoteSaved { created.toolbox.noteSaved = onNoteSaved }
                 engine = created
+                externalEngine?.wrappedValue = created
                 await created.prepare()
                 if let initialPrompt, !initialPrompt.isEmpty { created.draft = initialPrompt }
             } catch { loadError = error.localizedDescription }
         }
-        .onDisappear { engine?.stop() }
-        .onChange(of: AccountStore.shared.selectionID) { engine?.stop(); close() }
+        .onChange(of: contexts) { _, newContexts in
+            guard let activeEngine else { return }
+            Task { await activeEngine.updateLiveContext(newContexts) }
+        }
+        .onDisappear {
+            if externalEngine == nil { engine?.stop() }
+        }
+        .onChange(of: AccountStore.shared.selectionID) { activeEngine?.stop(); close() }
     }
 
     private func close() { if let onClose { onClose() } else { dismiss() } }
@@ -79,6 +111,7 @@ struct AssistantChatView: View {
     let openNote: (AssistantCitation) -> Void
     let close: () -> Void
     @Environment(\.palette) private var palette
+    @Environment(\.assistantPanelChrome) private var panelChrome
     @FocusState private var focused: Bool
     @State private var showHistory = false
     @State private var renaming: ChatSession?
@@ -113,8 +146,7 @@ struct AssistantChatView: View {
                     VStack(alignment: .leading, spacing: AmgiSpacing.xl) {
                         if engine.turns.isEmpty {
                             welcome
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .containerRelativeFrame(.vertical, alignment: .bottomLeading) { length, _ in max(0, length - 24) }
+                                .frame(maxWidth: .infinity, minHeight: max(0, viewportHeight - 40), alignment: .bottomLeading)
                         }
                         ForEach(engine.turns) { turn in
                             TurnView(
@@ -167,7 +199,7 @@ struct AssistantChatView: View {
                 showConnections: { focused = false; showConnections = true }
             )
         }
-        .background(palette.surface)
+        .background(panelChrome.mode == .floating ? Color.clear : palette.surface)
         .animation(AmgiMotion.quick, value: engine.contexts)
         .animation(AmgiMotion.quick, value: engine.attachments)
         .sheet(isPresented: $showHistory) { AssistantHistory(engine: engine).amgiSheetSize(.form) }
@@ -277,17 +309,31 @@ struct AssistantChatView: View {
         Section("Model: \(engine.model.name)") {
             Button("AI Connections…", systemImage: "link") { focused = false; showConnections = true }
         }
+        if let togglePin = panelChrome.togglePin {
+            Section {
+                Button(
+                    panelChrome.mode == .pinned ? "Float Window" : "Pin to Side",
+                    systemImage: panelChrome.mode == .pinned ? "pip.exit" : "sidebar.right"
+                ) {
+                    togglePin()
+                }
+                .disabled(panelChrome.mode != .pinned && !panelChrome.canPinToSide)
+            }
+        }
     }
 
     // MARK: Empty state
 
     private var welcome: some View {
-        VStack(alignment: .leading, spacing: AmgiSpacing.lg) {
+        VStack(alignment: .leading, spacing: AmgiSpacing.md) {
             AssistantHead(mood, gaze: focused ? CGPoint(x: 0.15, y: 0.75) : nil)
-                .frame(width: 92, height: 92)
+                .frame(width: 68, height: 68)
+                .padding(.top, AmgiSpacing.xs)
             Text(greeting)
                 .amgiFont(.sectionHeading)
                 .foregroundStyle(palette.textPrimary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
             if engine.availability != .ready {
                 Label(engine.availability.detail, systemImage: "lock.shield")
                     .amgiFont(.caption)
@@ -297,11 +343,11 @@ struct AssistantChatView: View {
                     .amgiFont(.caption)
                     .foregroundStyle(palette.textTertiary)
             }
-            VStack(alignment: .leading, spacing: AmgiSpacing.sm) {
+            VStack(alignment: .leading, spacing: AmgiSpacing.xxs) {
                 Text("Suggestions")
                     .amgiFont(.captionBold)
                     .foregroundStyle(palette.textSecondary)
-                    .padding(.bottom, AmgiSpacing.xs)
+                    .padding(.bottom, AmgiSpacing.xxs)
                 ForEach(ChatSuggestion.for(engine.contexts.first)) { suggestion in
                     SuggestionButton(suggestion: suggestion) { use(suggestion) }
                         .disabled(engine.isBusy)
@@ -664,41 +710,48 @@ private struct AssistantHistory: View {
 
 // MARK: - Suggestions
 
-/// One suggestion. The tappable area is the pill around its words, not the
-/// row: a thumb resting at the far end of the line taps nothing.
+/// Lightweight Craft-style suggestion row: borderless icon + label with a subtle
+/// hover/press highlight so suggestions stay scannable and never crowd the composer.
 private struct SuggestionButton: View {
     let suggestion: ChatSuggestion
     let action: () -> Void
     @Environment(\.palette) private var palette
+    @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: AmgiSpacing.sm) {
                 Image(systemName: suggestion.icon)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(palette.accent)
-                    .frame(width: 20)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(palette.textSecondary)
+                    .frame(width: 18)
                 Text(suggestion.title)
                     .amgiFont(.body)
                     .foregroundStyle(palette.textPrimary)
+                    .lineLimit(1)
                     .multilineTextAlignment(.leading)
                 if !suggestion.sends {
                     Image(systemName: "text.cursor")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(palette.textTertiary)
                         .accessibilityHidden(true)
                 }
+                Spacer(minLength: 0)
             }
-            .padding(.leading, AmgiSpacing.md)
-            .padding(.trailing, AmgiSpacing.lg)
-            .frame(minHeight: 40)
-            .background(palette.surfaceElevated, in: Capsule())
-            .overlay { Capsule().strokeBorder(palette.separator.opacity(0.6), lineWidth: 0.5) }
-            .contentShape(Capsule())
+            .padding(.horizontal, AmgiSpacing.sm)
+            .padding(.vertical, 7)
+            .background(
+                isHovered ? palette.textPrimary.opacity(0.05) : Color.clear,
+                in: RoundedRectangle(cornerRadius: AmgiRadius.small, style: .continuous)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: AmgiRadius.small, style: .continuous))
         }
         .buttonStyle(SuggestionPressStyle())
-        .fixedSize(horizontal: false, vertical: true)
+        #if os(macOS)
+        .onHover { isHovered = $0 }
+        #endif
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
         .accessibilityHint(suggestion.sends ? Text("Sends now") : Text("Fills the message box"))
     }
 }

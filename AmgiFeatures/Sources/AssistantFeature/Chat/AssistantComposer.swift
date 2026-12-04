@@ -52,6 +52,11 @@ struct AssistantComposer: View {
             HStack(spacing: AmgiSpacing.sm) {
                 plusMenu
                 AssistantModelMenu(engine: engine, showConnections: showConnections)
+                if engine.model.provider == .chatGPT {
+                    ChatGPTPlanIndicator(compact: true)
+                        .layoutPriority(-1)
+                        .transition(.opacity)
+                }
                 Spacer(minLength: 0)
                 #if os(iOS)
                 if focused.wrappedValue {
@@ -69,11 +74,6 @@ struct AssistantComposer: View {
                 }
                 #endif
                 sendButton
-            }
-            if engine.model.provider == .chatGPT {
-                ChatGPTPlanIndicator()
-                    .padding(.horizontal, AmgiSpacing.xs)
-                    .transition(.opacity)
             }
         }
         .padding(AmgiSpacing.md)
@@ -234,46 +234,56 @@ struct AssistantComposer: View {
 
 // MARK: - Chips
 
-/// One attached context: an icon tile, its name and where it lives, and ×.
+/// One attached context: a minimal icon tile, title, optional deck/path subtitle, and ×.
 struct AssistantContextChip: View {
     let context: AssistantContext
     var remove: (() -> Void)?
     @Environment(\.palette) private var palette
 
+    private var cleanSubtitle: String {
+        context.caption.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     var body: some View {
-        HStack(spacing: AmgiSpacing.sm) {
+        HStack(spacing: 6) {
             Image(systemName: context.systemImage)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(palette.accent)
-                .frame(width: 28, height: 28)
-                .background(palette.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: AmgiRadius.small, style: .continuous))
-            VStack(alignment: .leading, spacing: 0) {
+                .frame(width: 22, height: 22)
+                .background(palette.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            VStack(alignment: .leading, spacing: 1) {
                 Text(context.title)
                     .amgiFont(.captionBold)
                     .foregroundStyle(palette.textPrimary)
                     .lineLimit(1)
-                Text(context.caption)
-                    .amgiFont(.micro)
-                    .foregroundStyle(palette.textTertiary)
-                    .lineLimit(1)
+                if !cleanSubtitle.isEmpty {
+                    Text(cleanSubtitle)
+                        .amgiFont(.micro)
+                        .foregroundStyle(palette.textTertiary)
+                        .lineLimit(1)
+                }
             }
-            .frame(maxWidth: 180, alignment: .leading)
+            .frame(maxWidth: 190, alignment: .leading)
             if let remove {
                 Button(action: remove) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(palette.textTertiary)
-                        .frame(width: 24, height: 24)
-                        .contentShape(Rectangle())
+                        .frame(width: 20, height: 20)
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Remove \(context.title)")
             }
         }
-        .padding(.leading, AmgiSpacing.xs)
-        .padding(.trailing, remove == nil ? AmgiSpacing.md : AmgiSpacing.xs)
-        .padding(.vertical, AmgiSpacing.xs)
-        .background(palette.background, in: RoundedRectangle(cornerRadius: AmgiRadius.inset, style: .continuous))
+        .padding(.leading, 5)
+        .padding(.trailing, remove == nil ? AmgiSpacing.sm : 5)
+        .padding(.vertical, 5)
+        .background(palette.background.opacity(0.85), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(palette.separator.opacity(0.65), lineWidth: 0.75)
+        }
         .accessibilityElement(children: .combine)
     }
 }
@@ -396,6 +406,7 @@ struct AssistantModelMenu: View {
         #endif
         .buttonStyle(.plain)
         .fixedSize()
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Model: \(engine.model.name)")
         .accessibilityIdentifier("assistant.model")
     }

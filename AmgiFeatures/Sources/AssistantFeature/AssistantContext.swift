@@ -102,9 +102,9 @@ public struct AssistantContext: Codable, Hashable, Sendable, Identifiable {
         if !subtitle.isEmpty { return subtitle }
         return switch type {
         case .collection: L10n.text("All decks")
-        case .deck: L10n.text("Deck")
+        case .deck: ""
         case .note: L10n.text("Note")
-        case .review: L10n.text("Card in review")
+        case .review: L10n.text("Card")
         case .book: L10n.text("Book")
         case .chapter: L10n.text("Chapter")
         case .page: L10n.text("Page")
@@ -161,10 +161,19 @@ public struct AssistantContext: Codable, Hashable, Sendable, Identifiable {
                          subtitle: name.contains("::") ? name.components(separatedBy: "::").dropLast().joined(separator: " › ") : "")
     }
 
+    /// Formats an Anki `::` deck path into a minimal display path (`A › B`).
+    public static func formattedDeckPath(_ name: String) -> String {
+        name.components(separatedBy: "::")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " › ")
+    }
+
     /// The card under review. Its title and fields are filled in when the
     /// chat opens, from the note itself.
-    public static func card(noteID: Int64?, deckID: Int64?) -> AssistantContext {
-        AssistantContext(title: L10n.text("This card"), deckID: deckID, noteID: noteID, kind: Kind.review.rawValue)
+    public static func card(noteID: Int64?, deckID: Int64?, deckName: String? = nil) -> AssistantContext {
+        let subtitle = deckName.map { formattedDeckPath($0) } ?? ""
+        return AssistantContext(title: L10n.text("This card"), deckID: deckID, noteID: noteID, kind: Kind.review.rawValue, subtitle: subtitle)
     }
 
     public static func note(id: Int64, deckID: Int64?, fields: String) -> AssistantContext {
@@ -211,7 +220,7 @@ public struct AssistantContext: Codable, Hashable, Sendable, Identifiable {
         let line = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? text
         return AssistantContext(
             title: "“\(line.prefix(48))\(line.count > 48 || text.contains("\n") ? "…" : "")”", reference: text,
-            kind: Kind.passage.rawValue, subtitle: L10n.text("Selected in \(bookTitle)"), sourceID: bookID
+            kind: Kind.passage.rawValue, subtitle: bookTitle, sourceID: bookID
         )
     }
 }

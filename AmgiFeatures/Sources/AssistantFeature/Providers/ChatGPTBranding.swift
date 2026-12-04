@@ -66,20 +66,27 @@ struct ContinueWithChatGPTButton: View {
     }
 }
 
-/// "Using ChatGPT plan · Manage usage", shown by the model selector while a
-/// ChatGPT-plan model is chosen, as OpenAI's guidelines ask.
+/// "Using ChatGPT plan · Manage usage", shown inline next to the model selector
+/// while a ChatGPT-plan model is chosen, as OpenAI's guidelines ask.
 struct ChatGPTPlanIndicator: View {
+    var compact = false
     @Environment(\.palette) private var palette
 
     var body: some View {
-        HStack(spacing: AmgiSpacing.xs) {
-            ChatGPTLogo(size: 11)
+        HStack(spacing: compact ? 3 : AmgiSpacing.xs) {
+            if !compact {
+                ChatGPTLogo(size: 11)
+            }
             Text("Using ChatGPT plan")
+                .lineLimit(1)
             Text("·")
             Link("Manage usage", destination: ChatGPTBrand.manageUsageURL)
                 .foregroundStyle(palette.accent)
+                .lineLimit(1)
         }
         .amgiFont(.micro)
+        .font(compact ? .system(size: 10.5) : nil)
+        .minimumScaleFactor(compact ? 0.85 : 1)
         .foregroundStyle(palette.textTertiary)
     }
 }

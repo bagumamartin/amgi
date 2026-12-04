@@ -146,6 +146,10 @@ final class AssistantEngine {
     @ObservationIgnored private var reactionTask: Task<Void, Never>?
     /// The screen's chips after resolving, for a new chat.
     @ObservationIgnored private var resolvedLaunch: [AssistantContext] = []
+    /// IDs of auto-attached live contexts currently tracked by the active screen,
+    /// so advancing cards or switching decks swaps only the live chip and leaves
+    /// user-attached chips untouched.
+    @ObservationIgnored private var liveContextIDs: Set<String> = []
     /// The contexts the on-device session's instructions were built from.
     @ObservationIgnored private var languageSessionKey: [String] = []
 
@@ -725,7 +729,7 @@ final class AssistantEngine {
             turns = rebuilt
             activeSession = session
             history.activeSession = session
-            contexts = []
+            contexts = resolvedLaunch.filter { live in !saved.contains { $0.id == live.id } }
             sentContexts = saved
             toolbox.contexts = modelContexts
             languageSession = nil
@@ -780,7 +784,29 @@ final class AssistantEngine {
         for context in contexts { resolved.append(await toolbox.resolve(context)) }
         contexts = resolved
         resolvedLaunch = resolved
+        liveContextIDs = Set(resolved.map(\.id))
         toolbox.contexts = modelContexts
+    }
+
+    /// Updates the auto-attached live context when the host view navigates to
+    /// another card or deck while the assistant stays open. Preserves the
+    /// active conversation and any manually attached chips.
+    func updateLiveContext(_ newContexts: [AssistantContext]) async {
+        let incomingIDs = newContexts.map(\.id)
+        let currentLaunchIDs = resolvedLaunch.map(\.id)
+        guard incomingIDs != currentLaunchIDs else { return }
+
+        var resolved: [AssistantContext] = []
+        for context in newContexts { resolved.append(await toolbox.resolve(context)) }
+
+        let oldLiveIDs = liveContextIDs
+        let newIDs = Set(resolved.map(\.id))
+        let manual = contexts.filter { !oldLiveIDs.contains($0.id) && !newIDs.contains($0.id) }
+
+        resolvedLaunch = resolved
+        liveContextIDs = newIDs
+        contexts = resolved + manual
+        contextsChanged()
     }
 
     private func contextsChanged() {
