@@ -267,6 +267,44 @@ public final class ReviewSession {
         max(remainingCounts.total, 0)
     }
 
+    /// Breakdown of committed answers by rating for this session, derived from
+    /// `answerStack` so undo and redo keep it exact.
+    public var sessionRatingCounts: (again: Int, hard: Int, good: Int, easy: Int) {
+        if let preview = previewRatingCountsOverride {
+            return preview
+        }
+        var again = 0
+        var hard = 0
+        var good = 0
+        var easy = 0
+        for record in answerStack {
+            switch record.rating {
+            case .again: again += 1
+            case .hard:  hard += 1
+            case .good:  good += 1
+            case .easy:  easy += 1
+            }
+        }
+        return (again, hard, good, easy)
+    }
+
+    /// Longest consecutive run of non-Again answers in this session.
+    public var bestSessionStreak: Int {
+        var best = correctStreak
+        var run = 0
+        for record in answerStack {
+            if record.rating == .again {
+                run = 0
+            } else {
+                run += 1
+                if run > best { best = run }
+            }
+        }
+        return best
+    }
+
+    private var previewRatingCountsOverride: (again: Int, hard: Int, good: Int, easy: Int)? = nil
+
     // MARK: - Init
 
     public init(deckId: DeckID) {
@@ -1609,6 +1647,10 @@ extension ReviewSession {
         session.isWaitingForLearning = isWaitingForLearning
         session.waitingLearningCount = waitingLearningCount
         session.sessionStats = SessionStats(reviewed: reviewed, correct: 6, totalTimeMs: 42_000)
+        session.correctStreak = min(reviewed, 5)
+        session.previewRatingCountsOverride = reviewed > 0
+            ? (again: 1, hard: 1, good: max(0, reviewed - 3), easy: min(1, reviewed))
+            : nil
         session.remainingCounts = counts
         session.deckName = "한국어 · Vocab Typing"
         session.nextIntervals = [.again: "<1m", .hard: "8m", .good: "1d", .easy: "4d"]

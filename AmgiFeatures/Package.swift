@@ -77,6 +77,8 @@ let package = Package(
         // swift-log for its Transport protocol.
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", from: "0.11.0"),
         .package(url: "https://github.com/apple/swift-log.git", from: "1.0.0"),
+        // Programmatic interactive mascot runtime (iOS + macOS only; never linked by watchOS/widget).
+        .package(url: "https://github.com/rive-app/rive-ios", from: "6.0.0"),
     ],
     targets: [
         .target(
@@ -399,7 +401,13 @@ let package = Package(
                 .product(name: "Sharing", package: "swift-sharing"),
                 .product(name: "SwiftUINavigation", package: "swift-navigation"),
                 .product(name: "CasePaths", package: "swift-case-paths"),
+                .product(
+                    name: "RiveRuntime",
+                    package: "rive-ios",
+                    condition: .when(platforms: [.iOS, .macOS])
+                ),
             ],
+            resources: [.process("Resources")],
             swiftSettings: sharedSwiftSettings
         ),
         .testTarget(

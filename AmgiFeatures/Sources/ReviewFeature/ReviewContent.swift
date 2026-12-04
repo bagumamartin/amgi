@@ -67,10 +67,18 @@ struct ReviewContent: View {
                 } else if session.isWaitingForLearning {
                     waitingForLearningView
                 } else if session.isFinished {
+                    let counts = session.sessionRatingCounts
                     ReviewCelebrationCard(
                         deckName: session.deckName,
                         sessionStats: session.sessionStats,
                         dailyCompletedToday: session.dailyCompletedToday,
+                        bestSessionStreak: session.bestSessionStreak,
+                        ratingBreakdown: SessionRatingBreakdown(
+                            again: counts.again,
+                            hard: counts.hard,
+                            good: counts.good,
+                            easy: counts.easy
+                        ),
                         onDismiss: onDismiss
                     )
                 } else {

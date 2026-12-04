@@ -41615,6 +41615,66 @@
           }
         }
       }
+    },
+    "Replay animation": {
+      "comment": "Session celebration button: replay the squirrel planting animation.",
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repetir animación"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rejouer l’animation"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Animáció újrajátszása"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phát lại hoạt ảnh"
+          }
+        }
+      }
+    },
+    "%lld in a row": {
+      "comment": "Session celebration pill: best consecutive correct answers in this session.",
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld seguidas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld de suite"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld egymás után"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld liên tiếp"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
