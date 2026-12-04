@@ -139,6 +139,9 @@ public struct DeckEntity: IndexedEntity, Hashable, Sendable, Identifiable {
 
     public var attributeSet: CSSearchableItemAttributeSet {
         let attributes = CSSearchableItemAttributeSet(contentType: UTType.content)
+        // Spotlight lists an item by its display name; a title alone
+        // indexes an entry nobody sees.
+        attributes.displayName = name
         attributes.title = name
         attributes.contentDescription = "Flashcard deck in \(profileName)"
         attributes.keywords = ["flashcards", "deck", profileName]
@@ -217,7 +220,7 @@ extension DeckEntity.DeckQuery: IndexedEntityQuery {
         indexDescription: CSSearchableIndexDescription
     ) async throws {
         _ = indexDescription
-        let searchableIndex = CSSearchableIndex(name: SystemSpotlightIndexer.defaultIndexName)
+        let searchableIndex = SystemSpotlightIndexer.searchableIndex()
         guard AutomationPreferences.spotlightDeckNames else {
             try await searchableIndex.deleteAppEntities(identifiedBy: identifiers, ofType: DeckEntity.self)
             return
@@ -240,7 +243,7 @@ extension DeckEntity.DeckQuery: IndexedEntityQuery {
         indexDescription: CSSearchableIndexDescription
     ) async throws {
         _ = indexDescription
-        let searchableIndex = CSSearchableIndex(name: SystemSpotlightIndexer.defaultIndexName)
+        let searchableIndex = SystemSpotlightIndexer.searchableIndex()
         guard AutomationPreferences.spotlightDeckNames else {
             try await searchableIndex.deleteAppEntities(ofType: DeckEntity.self)
             return
@@ -315,6 +318,7 @@ public struct NoteEntity: IndexedEntity, Hashable, Sendable, Identifiable, Trans
     /// content exposure.
     public var attributeSet: CSSearchableItemAttributeSet {
         let attributes = CSSearchableItemAttributeSet(contentType: UTType.content)
+        attributes.displayName = systemDisplayTitle
         attributes.title = systemDisplayTitle
         if AutomationPreferences.exposesNoteContent, let content, !content.isEmpty {
             attributes.contentDescription = content
@@ -386,14 +390,17 @@ public struct NoteEntity: IndexedEntity, Hashable, Sendable, Identifiable, Trans
     /// Entities for the proactive Spotlight indexer. Empty when note titles
     /// are not exposed — the indexer treats that as "index nothing and delete
     /// prior entries".
+    /// How many notes the proactive Spotlight pass covers.
+    public static let indexLimit = 2000
+
     @MainActor
-    public static func indexableEntities(limit: Int = 200) async throws -> [NoteEntity] {
+    public static func indexableEntities(limit: Int = indexLimit) async throws -> [NoteEntity] {
         guard AutomationPreferences.exposesNoteTitles else { return [] }
         let context = AccountStore.shared.selectedContext
         @Dependency(\.noteClient) var client
-        // The most recently edited notes: a bounded, useful slice rather
-        // than an arbitrary one from a collection that may hold thousands.
-        let records = try await client.search("edited:30", max(1, limit))
+        // The whole collection, bounded. This used to be `edited:30`, which
+        // left Spotlight empty for anyone who studies more than they edit.
+        let records = try await client.search("deck:*", max(1, limit))
         guard AccountStore.shared.selectedContext == context else {
             throw AutomationEntityError.profileChanged
         }
@@ -430,7 +437,7 @@ extension NoteEntity.NoteQuery: IndexedEntityQuery {
         indexDescription: CSSearchableIndexDescription
     ) async throws {
         _ = indexDescription
-        let searchableIndex = CSSearchableIndex(name: SystemSpotlightIndexer.defaultIndexName)
+        let searchableIndex = SystemSpotlightIndexer.searchableIndex()
         guard AutomationPreferences.exposesNoteTitles else {
             try await searchableIndex.deleteAppEntities(identifiedBy: identifiers, ofType: NoteEntity.self)
             return
@@ -454,7 +461,7 @@ extension NoteEntity.NoteQuery: IndexedEntityQuery {
         indexDescription: CSSearchableIndexDescription
     ) async throws {
         _ = indexDescription
-        let searchableIndex = CSSearchableIndex(name: SystemSpotlightIndexer.defaultIndexName)
+        let searchableIndex = SystemSpotlightIndexer.searchableIndex()
         try await searchableIndex.deleteAppEntities(ofType: NoteEntity.self)
         guard AutomationPreferences.exposesNoteTitles else { return }
         let entities = try await NoteEntity.indexableEntities()

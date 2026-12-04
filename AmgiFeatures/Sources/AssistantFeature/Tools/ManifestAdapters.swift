@@ -43,9 +43,39 @@ enum ManifestAdapters {
         CloudTool(
             name: spec.name,
             description: spec.description,
-            parameters: jsonValue(spec.inputSchema),
+            parameters: jsonValue(providerSchema(spec.inputSchema)),
             strict: isStrictCompatible(spec.inputSchema)
         )
+    }
+
+    /// The schema as the providers accept it. schemars emits a parameterless
+    /// tool's input as `{"type": "object", "additionalProperties": false}`
+    /// with no `properties` key, and OpenAI rejects the whole request over it
+    /// ("object schema must define properties"). Every object schema gets an
+    /// explicit `properties` (empty where there are none), recursively, and
+    /// the root drops the draft-07 `$schema`/`title` metadata no provider
+    /// reads.
+    static func providerSchema(_ schema: ToolJSON, isRoot: Bool = true) -> ToolJSON {
+        switch schema {
+        case .array(let values):
+            return .array(values.map { providerSchema($0, isRoot: false) })
+        case .object(var object):
+            if isRoot {
+                object["$schema"] = nil
+                object["title"] = nil
+            }
+            for (key, value) in object {
+                object[key] = providerSchema(value, isRoot: false)
+            }
+            let types: [String] = object["type"]?.array?.compactMap { $0.string }
+                ?? (object["type"]?.string.map { [$0] } ?? [])
+            if types.contains("object"), object["properties"]?.object == nil {
+                object["properties"] = .object([:])
+            }
+            return .object(object)
+        default:
+            return schema
+        }
     }
 
     /// Whether a JSON Schema is OpenAI strict-mode compatible: every object

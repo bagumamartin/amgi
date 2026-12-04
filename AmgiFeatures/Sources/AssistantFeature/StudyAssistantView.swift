@@ -430,7 +430,9 @@ private struct TurnView: View {
                 }
             }
 
-            ForEach(turn.steps) { step in StepRow(step: step) }
+            if !turn.steps.isEmpty {
+                StepTrace(steps: turn.steps, isLive: isLive)
+            }
 
             if !turn.reply.isEmpty {
                 AssistantMarkdown(text: turn.reply)
@@ -529,6 +531,76 @@ private struct TurnView: View {
 
 }
 
+/// Tool activity and the model's between-tool narration, folded into one
+/// line. While the turn runs, the line follows the latest step; once it
+/// ends, it summarizes. The full trace opens only when asked.
+private struct StepTrace: View {
+    let steps: [AssistantStep]
+    let isLive: Bool
+    @State private var isExpanded = false
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AmgiSpacing.sm) {
+            Button {
+                withAnimation(.snappy) { isExpanded.toggle() }
+            } label: {
+                HStack(spacing: AmgiSpacing.sm) {
+                    summaryIcon.frame(width: 18)
+                    Text(summary)
+                        .lineLimit(1)
+                        .foregroundStyle(palette.textSecondary)
+                        .contentTransition(.opacity)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(palette.textTertiary)
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                }
+                .amgiFont(.caption)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(isExpanded ? Text("Hides the steps") : Text("Shows the steps"))
+
+            if isExpanded {
+                VStack(alignment: .leading, spacing: AmgiSpacing.sm) {
+                    ForEach(steps) { step in StepRow(step: step) }
+                }
+                .padding(.leading, AmgiSpacing.md)
+                .overlay(alignment: .leading) {
+                    Rectangle().fill(palette.separator).frame(width: 1)
+                }
+                .transition(.opacity)
+            }
+        }
+    }
+
+    private var tools: [AssistantStep] { steps.filter { !$0.isNarration } }
+    private var latest: AssistantStep? { tools.last ?? steps.last }
+    private var failures: Int { tools.filter { $0.state == .failed }.count }
+
+    private var summary: String {
+        if isLive, let latest, !latest.isNarration { return latest.text }
+        if isLive { return L10n.text("Thinking…") }
+        let count = tools.count
+        let base = count == 0
+            ? L10n.text("Thought it through")
+            : (count == 1 ? L10n.text("Used 1 tool") : L10n.text("Used \(count) tools"))
+        guard failures > 0 else { return base }
+        return base + " · " + (failures == 1 ? L10n.text("1 failed") : L10n.text("\(failures) failed"))
+    }
+
+    @ViewBuilder private var summaryIcon: some View {
+        if isLive, latest?.state == .running {
+            ProgressView().controlSize(.mini)
+        } else if failures > 0 {
+            Image(systemName: "exclamationmark.circle").foregroundStyle(palette.warning)
+        } else {
+            Image(systemName: "checklist").foregroundStyle(palette.textTertiary)
+        }
+    }
+}
+
 private struct StepRow: View {
     let step: AssistantStep
     @Environment(\.palette) private var palette
@@ -538,7 +610,7 @@ private struct StepRow: View {
             Group {
                 switch step.state {
                 case .running: ProgressView().controlSize(.mini)
-                case .done: Image(systemName: step.icon).foregroundStyle(palette.positive)
+                case .done: Image(systemName: step.icon).foregroundStyle(step.isNarration ? palette.textTertiary : palette.positive)
                 case .declined: Image(systemName: "hand.raised").foregroundStyle(palette.textTertiary)
                 case .failed: Image(systemName: "exclamationmark.circle").foregroundStyle(palette.warning)
                 }
@@ -546,6 +618,8 @@ private struct StepRow: View {
             .frame(width: 18)
             Text(step.text)
                 .foregroundStyle(step.state == .failed ? palette.warning : palette.textSecondary)
+                .italic(step.isNarration)
+                .textSelection(.enabled)
         }
         .amgiFont(.caption)
         .accessibilityElement(children: .combine)

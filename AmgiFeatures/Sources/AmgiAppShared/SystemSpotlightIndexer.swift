@@ -22,17 +22,43 @@ public actor SystemSpotlightIndexer {
     private var pendingNoteRefresh: Task<Void, Never>?
     private static let indexedProfilesKey = "automation.spotlight.indexedProfiles"
 
-    public static var defaultIndexName: String {
+    /// The named index entries used to go to. Items in it never showed up in
+    /// Spotlight, so it is emptied once and everything now goes to the
+    /// default index — the one App Entity indexing is documented against.
+    static var legacyIndexName: String {
         "\(Bundle.main.bundleIdentifier ?? "com.bagumamartin.ijuka").spotlight.decks.v1"
     }
+    private static let legacyIndexClearedKey = "automation.spotlight.legacyIndexCleared"
+
+    /// The index every entity goes to: the proactive indexer and the
+    /// system's repair callbacks must agree on it.
+    static func searchableIndex() -> CSSearchableIndex {
+        CSSearchableIndex.default()
+    }
+
+    /// Keep note passes rare: a review answer is a collection change too, and
+    /// each pass reads up to `NoteEntity.indexLimit` notes.
+    private static let noteRefreshDelay: Duration = .seconds(5)
 
     public init(
         indexName: String? = nil,
         defaults: UserDefaults = AppGroup.defaults
     ) {
-        let resolvedName = indexName ?? Self.defaultIndexName
-        self.index = CSSearchableIndex(name: resolvedName)
+        self.index = indexName.map { CSSearchableIndex(name: $0) } ?? Self.searchableIndex()
         self.defaults = defaults
+    }
+
+    /// Empties the old named index once and forgets what was recorded as
+    /// indexed there, so the next pass indexes everything afresh.
+    private func clearLegacyIndexIfNeeded() async {
+        guard !defaults.bool(forKey: Self.legacyIndexClearedKey) else { return }
+        try? await CSSearchableIndex(name: Self.legacyIndexName).deleteAllSearchableItems()
+        for key in defaults.dictionaryRepresentation().keys
+        where key.hasPrefix("automation.spotlight.indexedDeckIDs.")
+            || key.hasPrefix("automation.spotlight.indexedNoteIDs.") {
+            defaults.removeObject(forKey: key)
+        }
+        defaults.set(true, forKey: Self.legacyIndexClearedKey)
     }
 
     /// Coalesces bursts of collection activity into one index pass.
@@ -50,7 +76,7 @@ public actor SystemSpotlightIndexer {
     public func scheduleNoteRefresh() {
         pendingNoteRefresh?.cancel()
         pendingNoteRefresh = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(350))
+            try? await Task.sleep(for: Self.noteRefreshDelay)
             guard !Task.isCancelled else { return }
             try? await self?.refreshNotes()
         }
@@ -59,6 +85,7 @@ public actor SystemSpotlightIndexer {
     public func refreshDecks() async throws {
         pendingRefresh?.cancel()
         pendingRefresh = nil
+        await clearLegacyIndexIfNeeded()
 
         let context = await AccountStore.shared.selectedContext
         let profileID = context.id
@@ -107,13 +134,22 @@ public actor SystemSpotlightIndexer {
         }
         defaults.set(Array(currentIDs).sorted(), forKey: key)
         defaults.set([profileID], forKey: Self.indexedProfilesKey)
+        await MainActor.run {
+            NotificationCenter.default.post(name: Self.decksDidChange, object: nil)
+        }
     }
+
+    /// Posted after a deck pass. The app target answers it by refreshing the
+    /// Siri phrases that take a deck ("open ‹deck› in Ijuka"), which only
+    /// learn the deck names through `updateAppShortcutParameters()`.
+    public static let decksDidChange = Notification.Name("amgi.automation.decksDidChange")
 
     /// Notes index pass. Indexes nothing while note titles are not exposed —
     /// the opt-out deletes every prior note entry instead.
     public func refreshNotes() async throws {
         pendingNoteRefresh?.cancel()
         pendingNoteRefresh = nil
+        await clearLegacyIndexIfNeeded()
 
         let context = await AccountStore.shared.selectedContext
         let profileID = context.id

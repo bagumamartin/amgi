@@ -110,7 +110,7 @@ final class AssistantToolRegistry {
         // Malformed arguments: invalid_input back to the model, nothing runs.
         // Parameterless tools accept anything and get `{}`.
         if args.object == nil {
-            if spec.inputSchema["properties"]?.object?.isEmpty == true {
+            if spec.inputSchema["properties"]?.object?.isEmpty ?? true {
                 args = .object([:])
             } else {
                 let outcome = AssistantToolOutcome(

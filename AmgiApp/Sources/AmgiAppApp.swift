@@ -156,6 +156,19 @@ struct AnkiAppApp: App {
         #if os(macOS)
         MCPAgentServerBootstrap.start()
         #endif
+        Self.keepShortcutParametersCurrent()
+    }
+
+    /// Phrases with a parameter ("open ‹deck› in Ijuka") match only values
+    /// the system was handed through `updateAppShortcutParameters()`; without
+    /// the call Siri never recognizes them.
+    private static func keepShortcutParametersCurrent() {
+        IjukaShortcuts.updateAppShortcutParameters()
+        NotificationCenter.default.addObserver(
+            forName: Notification.Name("amgi.automation.decksDidChange"), object: nil, queue: .main
+        ) { _ in
+            IjukaShortcuts.updateAppShortcutParameters()
+        }
     }
     var body: some Scene {
         #if os(macOS)

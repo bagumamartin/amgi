@@ -17,10 +17,17 @@ import Foundation
 /// the typed ``AssistantToolOutcome`` of the tool call that produced them.
 struct AssistantStep: Codable, Hashable, Identifiable, Sendable {
     enum State: String, Codable, Sendable { case running, done, failed, declined }
+    /// A tool's activity line, or the model's own words between tool calls
+    /// ("Let me look that up…"). Both belong to the collapsed trace, never
+    /// to the reply. Optional so chats saved before it decode as `.tool`.
+    enum Kind: String, Codable, Sendable { case tool, narration }
     var id = UUID()
     var icon: String
     var text: String
     var state: State
+    var kind: Kind? = nil
+
+    var isNarration: Bool { kind == .narration }
 }
 
 /// Cards the model proposed, held for the user to edit before anything is
@@ -415,9 +422,8 @@ final class AssistantToolbox {
                 )
             }
             try checkProfile()
-            guard !ReviewSessionCoordinator.shared.hasActiveSession else {
-                throw AgentToolError.invalidInput(field: "", reason: L10n.text("Finish or close the review first, then try again"))
-            }
+            // New notes never touch the card under review, so this runs
+            // during a review too, serialized with its answers.
             guard ReviewSessionActivity.shared.beginMutation() else {
                 throw AgentToolError.unavailable
             }

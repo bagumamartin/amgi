@@ -31,7 +31,7 @@ private func testToolbox(_ contexts: [AssistantContext]) -> AssistantToolbox {
 
 @Suite("Manifest adapters: cloud schemas")
 struct ManifestCloudAdapterTests {
-    @Test("every manifest entry becomes a cloud tool with its input schema verbatim")
+    @Test("every manifest entry becomes a cloud tool whose object schemas all define properties")
     func cloudToolsFromManifest() throws {
         let specs = try manifestSpecs()
         let tools = specs.map(ManifestAdapters.cloudTool)
@@ -39,8 +39,14 @@ struct ManifestCloudAdapterTests {
         for (tool, spec) in zip(tools, specs) {
             #expect(tool.name == spec.name)
             #expect(tool.description == spec.description)
-            #expect(tool.parameters == ManifestAdapters.jsonValue(spec.inputSchema))
+            #expect(tool.parameters == ManifestAdapters.jsonValue(ManifestAdapters.providerSchema(spec.inputSchema)))
+            // OpenAI rejects an object schema without `properties`.
+            #expect(tool.parameters["properties"]?.object != nil)
+            #expect(tool.parameters["$schema"] == nil)
         }
+        // Parameterless tools arrive with no `properties` at all.
+        let bare = try #require(specs.first { $0.name == "ijuka" })
+        #expect(bare.inputSchema["properties"] == nil)
         #expect(tools.first { $0.name == "create_deck" }?.parameters["properties"]?["name"]?["type"]?.string == "string")
     }
 

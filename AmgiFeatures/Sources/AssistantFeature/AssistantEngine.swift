@@ -497,14 +497,15 @@ final class AssistantEngine {
             checkCancellation: { try Task.checkCancellation() },
             runTools: { [weak self] _, calls in
                 guard let self else { return calls.map { ($0, #"{"status":"failed","text":"the turn ended"}"#) } }
+                // What the model said before calling tools is working-out,
+                // not the answer: it moves into the collapsed trace, so the
+                // reply holds only the final round's text.
+                self.moveReplyIntoTrace(turnID)
                 var results: [(CloudToolCall, String)] = []
                 for call in calls {
                     try Task.checkCancellation()
                     self.phase = .working
                     results.append((call, await self.registry.run(call).modelPayload))
-                }
-                self.update(turnID) { turn in
-                    if !turn.reply.isEmpty, !turn.reply.hasSuffix("\n\n") { turn.reply += "\n\n" }
                 }
                 self.phase = .thinking
                 return results
@@ -583,6 +584,15 @@ final class AssistantEngine {
     }
 
     // MARK: Steps and review
+
+    private func moveReplyIntoTrace(_ turnID: UUID) {
+        update(turnID) { turn in
+            let said = turn.reply.trimmingCharacters(in: .whitespacesAndNewlines)
+            turn.reply = ""
+            guard !said.isEmpty else { return }
+            turn.steps.append(AssistantStep(icon: "text.bubble", text: said, state: .done, kind: .narration))
+        }
+    }
 
     private func record(_ step: AssistantStep) {
         guard let index = turns.indices.last else { return }

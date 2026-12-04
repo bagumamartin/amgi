@@ -19,7 +19,7 @@ let socketFileName = "mcp.sock"
 let appGroupIdentifier = "group.com.bagumamartin.ijuka"
 let backgroundLaunchArgument = "--mcp-background"
 let launchWaitSeconds: TimeInterval = 20
-let version = "1.4.0"
+let version = "1.5.0"
 
 func stderr(_ message: String) {
     FileHandle.standardError.write(Data(("ijuka-mcp: \(message)\n").utf8))
@@ -141,13 +141,30 @@ if arguments.contains("--help") || arguments.contains("-h") {
 
 signal(SIGPIPE, SIG_IGN)
 
-/// Connects to the socket, launching the app in the background when nothing
-/// answers. Returns nil after `launchWaitSeconds` without an answer.
+/// Whether an instance of the app this helper is embedded in still exists —
+/// running, starting, or in the middle of quitting. `kill(pid, 0)` backs up
+/// the LaunchServices answer, which a run-loop-less process can see late.
+func appIsRunning() -> Bool {
+    guard let identifier = Bundle(url: appBundleURL())?.bundleIdentifier else { return false }
+    return NSRunningApplication.runningApplications(withBundleIdentifier: identifier).contains { app in
+        !app.isTerminated && kill(app.processIdentifier, 0) == 0
+    }
+}
+
+/// Connects to the socket. When nothing answers and no instance of the app
+/// exists, launches it in the background. An instance that exists but does
+/// not answer is starting up or quitting: wait for it to come up or to be
+/// gone (then launch), never launch over it — LaunchServices answers that
+/// with "Ijuka is no longer running". Returns nil after `launchWaitSeconds`.
 func connectOrLaunch() -> Int32? {
     if let fd = connectSocket() { return fd }
-    guard launchAppInBackground() else { return nil }
     let deadline = Date().addingTimeInterval(launchWaitSeconds)
+    var launched = false
     while Date() < deadline {
+        if !launched, !appIsRunning() {
+            guard launchAppInBackground() else { return nil }
+            launched = true
+        }
         Thread.sleep(forTimeInterval: 0.1)
         if let fd = connectSocket() { return fd }
     }
@@ -161,16 +178,18 @@ guard let firstFD = connectOrLaunch() else {
 
 // MARK: - Session (survives an app relaunch)
 
-/// The client initializes once per helper process. When the app quits or is
-/// relaunched (an update, an idle quit), the helper reconnects and replays
+/// The client initializes once per helper process. When the app goes away
+/// (the user quits it, an update, an idle quit) the helper does NOT bring it
+/// back on its own — quitting must stay quit. The next frame the client sends
+/// reconnects (launching the app in the background if it is gone), replays
 /// the client's `initialize` + `notifications/initialized` under its own id,
-/// and drops the reply, so the client keeps a live session. A request that
-/// was in flight when the app went away gets no answer.
+/// and drops that reply, so the client keeps one live session. A request
+/// that was in flight when the app went away gets no answer.
 enum Session {
     static let replayID = "ijuka-mcp-replay"
     static let lock = NSLock()
     static let reconnected = NSCondition()
-    // Guarded by `lock`.
+    // Guarded by `lock`. `socketFD` is -1 while disconnected.
     nonisolated(unsafe) static var socketFD: Int32 = -1
     nonisolated(unsafe) static var generation = 0
     nonisolated(unsafe) static var initializeFrame: [UInt8]?
@@ -205,14 +224,30 @@ enum Session {
         return Array(data) + [0x0A]
     }
 
-    /// Called by the socket reader on EOF: reconnect, replay the handshake,
-    /// and wake any stdin write waiting for the new socket.
-    static func reconnect() {
-        close(current().fd)
-        guard let fd = connectOrLaunch() else {
-            stderr("Ijuka went away and did not come back within \(Int(launchWaitSeconds))s.")
-            exit(0)
+    /// Forgets the socket of `generation` (EOF or a failed write). Keyed by
+    /// generation, not fd: a new socket can reuse the old descriptor number.
+    static func disconnect(generation stale: Int) {
+        lock.lock(); defer { lock.unlock() }
+        guard generation == stale, socketFD >= 0 else { return }
+        close(socketFD)
+        socketFD = -1
+    }
+
+    /// The socket reader blocks here after EOF until a frame from the
+    /// client has reconnected.
+    static func waitForSocket(after stale: Int) -> (fd: Int32, generation: Int) {
+        reconnected.lock(); defer { reconnected.unlock() }
+        while true {
+            let now = current()
+            if now.generation != stale, now.fd >= 0 { return now }
+            reconnected.wait()
         }
+    }
+
+    /// Connects (or launches) and replays the handshake. Called only from
+    /// the stdin thread, so reconnects never race each other.
+    static func reconnect() -> (fd: Int32, generation: Int)? {
+        guard let fd = connectOrLaunch() else { return nil }
         lock.lock()
         let initialize = initializeFrame
         let initialized = initializedFrame
@@ -225,28 +260,29 @@ enum Session {
         lock.lock()
         socketFD = fd
         generation += 1
+        let now = (fd, generation)
         lock.unlock()
         reconnected.broadcast()
         reconnected.unlock()
         stderr("reconnected to Ijuka")
+        return now
     }
 
-    /// Writes one client frame, waiting out a reconnect when the socket fails.
+    /// Writes one client frame, reconnecting first when the app went away.
     static func send(_ line: [UInt8]) {
-        var target = current()
-        while !writeAll(target.fd, line) {
-            reconnected.lock()
-            let deadline = Date().addingTimeInterval(launchWaitSeconds + 5)
-            while current().generation == target.generation {
-                guard reconnected.wait(until: deadline) else { break }
+        for _ in 0..<2 {
+            var target = current()
+            if target.fd < 0 {
+                guard let fresh = reconnect() else {
+                    stderr("Ijuka did not answer within \(Int(launchWaitSeconds))s; dropping a request.")
+                    return
+                }
+                target = fresh
             }
-            reconnected.unlock()
-            guard current().generation != target.generation else {
-                stderr("Ijuka did not come back; dropping a request.")
-                return
-            }
-            target = current()
+            if writeAll(target.fd, line) { return }
+            disconnect(generation: target.generation)
         }
+        stderr("could not reach Ijuka; dropping a request.")
     }
 }
 Session.socketFD = firstFD
@@ -268,18 +304,21 @@ struct LineBuffer {
 // MARK: - Forward
 
 // socket → stdout, dropping the reply to a replayed initialize. EOF means the
-// app quit or closed the connection: reconnect rather than end the session.
+// app quit or closed the connection: wait for the client's next frame to
+// reconnect rather than end the session — or relaunch the app unasked.
 Thread.detachNewThread {
     var buffer = [UInt8](repeating: 0, count: 65_536)
     var lines = LineBuffer()
+    var (fd, generation) = Session.current()
     while true {
-        let fd = Session.current().fd
         let n = buffer.withUnsafeMutableBytes { raw -> Int in
             read(fd, raw.baseAddress, raw.count)
         }
         if n <= 0 {
+            if n < 0, errno == EINTR { continue }
             lines = LineBuffer()
-            Session.reconnect()
+            Session.disconnect(generation: generation)
+            (fd, generation) = Session.waitForSocket(after: generation)
             continue
         }
         for line in lines.append(buffer[0..<n]) {

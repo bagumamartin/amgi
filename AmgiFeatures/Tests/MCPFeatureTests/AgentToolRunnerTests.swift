@@ -18,8 +18,8 @@ private func runnerFixtureManifest() throws -> AgentToolManifest {
 
 /// Tests for the shared plan/commit runner both the assistant and the MCP
 /// server use: reads run once; writes plan then commit with the plan token
-/// (destructive adds confirm: true); commits refuse while a review session is
-/// active; a declined proposal never commits.
+/// (destructive adds confirm: true); commits during a review refuse only the card
+/// on screen; a declined proposal never commits.
 @Suite("Shared agent tool runner") @MainActor
 struct AgentToolRunnerTests {
     private final class FakeCore: @unchecked Sendable {
@@ -103,31 +103,44 @@ struct AgentToolRunnerTests {
         }
     }
 
-    @Test("a commit is refused while a review session is active")
-    func guardActiveSession() async throws {
+    @Test("a write unrelated to the reviewed card commits during a review")
+    func commitsDuringReview() async throws {
         let fake = FakeCore()
         fake.handler = { request in
-            AgentToolCallResponse(status: .proposed, tool: request.tool, planToken: "tok", structured: [:], text: "plan")
+            if request.commit {
+                return AgentToolCallResponse(status: .ok, tool: request.tool, structured: [:], text: "done")
+            }
+            return AgentToolCallResponse(status: .proposed, tool: request.tool, planToken: "tok", structured: [:], text: "plan")
         }
         let entry = try #require(try runnerFixtureManifest().entry(named: "create_deck"))
         try await withFake(fake) {
             let runner = makeRunner()
-            let coordinator = runner.reviewCoordinator
-            _ = try coordinator.acquireSession(
+            _ = try runner.reviewCoordinator.acquireSession(
                 sessionID: UUID(),
                 profile: ProfileContext(id: "p", displayName: "P", selectionID: UUID())
             )
-            do {
-                _ = try await runner.run(entry: entry, args: ["name": "X"], tier: .write) { _, _ in true }
-                Issue.record("expected the review-session guard to throw")
-            } catch let error as AgentToolError {
-                guard case .invalidInput = error else {
-                    Issue.record("expected .invalidInput, got \(error)")
-                    return
-                }
-            }
-            #expect(fake.requests.count == 1)  // plan only, no commit
+            _ = try await runner.run(entry: entry, args: ["name": "X"], tier: .write) { _, _ in true }
+            #expect(fake.requests.count == 2)
+            #expect(fake.requests[1].commit)
         }
+    }
+
+    @Test("writes to the card on screen, engine undo and deck deletion conflict with a review")
+    func reviewConflicts() {
+        let snapshot = ReviewSessionSnapshot(
+            deckId: 1, deckName: "D", isAllDecksScope: false,
+            currentCardId: 10, currentNoteId: 20, cardOrdinal: 0, queueRemaining: 3,
+            isFinished: false, reviewed: 0, correct: 0, streak: 0,
+            remainingNew: 0, remainingLearning: 0, remainingReview: 3, answered: []
+        )
+        #expect(AgentToolRunner.reviewConflict(tool: "update_note_fields", args: ["note_id": 20], snapshot: snapshot) != nil)
+        #expect(AgentToolRunner.reviewConflict(tool: "add_tags", args: ["note_ids": [5, 20]], snapshot: snapshot) != nil)
+        #expect(AgentToolRunner.reviewConflict(tool: "set_card_flags", args: ["card_ids": [10]], snapshot: snapshot) != nil)
+        #expect(AgentToolRunner.reviewConflict(tool: "undo_last_action", args: [:], snapshot: snapshot) != nil)
+        #expect(AgentToolRunner.reviewConflict(tool: "delete_deck", args: ["deck": "X"], snapshot: snapshot) != nil)
+        #expect(AgentToolRunner.reviewConflict(tool: "update_note_fields", args: ["note_id": 21], snapshot: snapshot) == nil)
+        #expect(AgentToolRunner.reviewConflict(tool: "set_card_flags", args: ["card_ids": [11]], snapshot: snapshot) == nil)
+        #expect(AgentToolRunner.reviewConflict(tool: "add_note", args: [:], snapshot: snapshot) == nil)
     }
 
     @Test("a commit conflict propagates as the typed error")
