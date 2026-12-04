@@ -73,21 +73,30 @@ struct ChatGPTPlanIndicator: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        HStack(spacing: compact ? 3 : AmgiSpacing.xs) {
-            if !compact {
-                ChatGPTLogo(size: 11)
+        if compact {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Using ChatGPT plan")
+                    .font(.system(size: 9.5, weight: .regular))
+                    .foregroundStyle(palette.textTertiary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                Link("Manage usage", destination: ChatGPTBrand.manageUsageURL)
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(palette.accent)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
-            Text("Using ChatGPT plan")
-                .lineLimit(1)
-            Text("·")
-            Link("Manage usage", destination: ChatGPTBrand.manageUsageURL)
-                .foregroundStyle(palette.accent)
-                .lineLimit(1)
+        } else {
+            HStack(spacing: AmgiSpacing.xs) {
+                ChatGPTLogo(size: 11)
+                Text("Using ChatGPT plan")
+                Text("·")
+                Link("Manage usage", destination: ChatGPTBrand.manageUsageURL)
+                    .foregroundStyle(palette.accent)
+            }
+            .amgiFont(.micro)
+            .foregroundStyle(palette.textTertiary)
         }
-        .amgiFont(.micro)
-        .font(compact ? .system(size: 10.5) : nil)
-        .minimumScaleFactor(compact ? 0.85 : 1)
-        .foregroundStyle(palette.textTertiary)
     }
 }
 

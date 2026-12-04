@@ -82,6 +82,7 @@ package struct ReviewView: View {
         .assistantPanel(
             isPresented: $showAssistant,
             contexts: currentAssistantContexts,
+            floatingBottomClearance: 96,
             onNoteSaved: { Task { await session.refreshAfterEdit() } }
         )
         .task {

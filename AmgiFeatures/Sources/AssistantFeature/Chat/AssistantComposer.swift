@@ -83,14 +83,14 @@ struct AssistantComposer: View {
         .contentShape(RoundedRectangle(cornerRadius: AmgiRadius.card, style: .continuous))
         .onTapGesture { focused.wrappedValue = true }
         .animation(AmgiMotion.quick, value: focused.wrappedValue)
-        .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: AmgiRadius.card, style: .continuous))
+        .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: AmgiRadius.card, style: .continuous)
-                .strokeBorder(palette.separator, lineWidth: 1)
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(palette.separator.opacity(0.75), lineWidth: 0.75)
         }
-        .amgiChromeShadow(RoundedRectangle(cornerRadius: AmgiRadius.card, style: .continuous), radius: 16, y: 6, opacity: 0.08)
+        .amgiChromeShadow(RoundedRectangle(cornerRadius: 20, style: .continuous), radius: 14, y: 4, opacity: 0.07)
         .padding(.horizontal, AmgiSpacing.md)
-        .padding(.bottom, AmgiSpacing.sm)
+        .padding(.bottom, AmgiSpacing.md)
         .photosPicker(isPresented: $showsPhotoPicker, selection: $photoItems, maxSelectionCount: max(1, AssistantAttachment.limit - engine.attachments.count), matching: .images)
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
@@ -129,7 +129,15 @@ struct AssistantComposer: View {
     }
 
     private var placeholder: String {
-        if let first = engine.contexts.first { return L10n.text("Ask about \(first.title)") }
+        if let first = engine.contexts.first {
+            switch first.type {
+            case .review, .note: return L10n.text("Ask about this card")
+            case .deck: return L10n.text("Ask about this deck")
+            case .passage: return L10n.text("Ask about this passage")
+            case .book, .chapter, .page: return L10n.text("Ask about this reading")
+            default: return L10n.text("Ask anything")
+            }
+        }
         return engine.turns.isEmpty ? L10n.text("Ask anything") : L10n.text("Ask a follow-up")
     }
 
@@ -249,8 +257,12 @@ struct AssistantContextChip: View {
             Image(systemName: context.systemImage)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(palette.accent)
-                .frame(width: 22, height: 22)
-                .background(palette.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .frame(width: 24, height: 24)
+                .background(palette.surfaceElevated, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(palette.separator.opacity(0.5), lineWidth: 0.5)
+                }
             VStack(alignment: .leading, spacing: 1) {
                 Text(context.title)
                     .amgiFont(.captionBold)
@@ -276,13 +288,13 @@ struct AssistantContextChip: View {
                 .accessibilityLabel("Remove \(context.title)")
             }
         }
-        .padding(.leading, 5)
-        .padding(.trailing, remove == nil ? AmgiSpacing.sm : 5)
-        .padding(.vertical, 5)
-        .background(palette.background.opacity(0.85), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(.leading, 6)
+        .padding(.trailing, remove == nil ? AmgiSpacing.sm : 6)
+        .padding(.vertical, 6)
+        .background(palette.background.opacity(0.92), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(palette.separator.opacity(0.65), lineWidth: 0.75)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(palette.separator.opacity(0.55), lineWidth: 0.5)
         }
         .accessibilityElement(children: .combine)
     }

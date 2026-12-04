@@ -79,6 +79,25 @@ public struct AssistantContext: Codable, Hashable, Sendable, Identifiable {
         }
     }
 
+    /// Groups related items (cards in the same deck/subdeck, chapters/passages
+    /// in the same book, or screens of the same section) so chat history is
+    /// retained across them until the user explicitly starts a New Chat.
+    public var continuityScopeID: String {
+        switch type {
+        case .deck:
+            return "deck:\(deckID ?? 0)"
+        case .review, .note:
+            if let deckID, deckID != 0 { return "deck:\(deckID)" }
+            if !subtitle.isEmpty { return "deck:\(subtitle)" }
+            return "note:\(noteID ?? 0)"
+        case .book, .chapter, .page, .passage:
+            let bookKey = sourceID?.components(separatedBy: "#").first ?? title
+            return "book:\(bookKey)"
+        case .collection, .library, .today, .stats, .search, .shelf:
+            return kind
+        }
+    }
+
     public var systemImage: String {
         switch type {
         case .collection: "books.vertical"

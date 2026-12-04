@@ -16,6 +16,36 @@ import SwiftData
 /// (``AssistantToolbox``) and writes prose; Swift does the multi-step work,
 /// asks the user before any write and records what really happened as
 /// ``AssistantStep``s. ManifoldKit stores chats and lists history.
+/// Remembers the most recent active chat per continuity scope (e.g., a deck or
+/// book) across panel close/reopen until the user explicitly taps New Chat.
+@MainActor
+final class AssistantScopeRetention {
+    static let shared = AssistantScopeRetention()
+    private var sessionsByScope: [String: UUID] = [:]
+    private var profileID: String = ""
+
+    func sessionID(for scope: String, profileID: String) -> UUID? {
+        syncProfile(profileID)
+        return sessionsByScope[scope]
+    }
+
+    func record(sessionID: UUID, for scope: String, profileID: String) {
+        syncProfile(profileID)
+        sessionsByScope[scope] = sessionID
+    }
+
+    func clear(scope: String, profileID: String) {
+        syncProfile(profileID)
+        sessionsByScope.removeValue(forKey: scope)
+    }
+
+    private func syncProfile(_ id: String) {
+        guard profileID != id else { return }
+        profileID = id
+        sessionsByScope.removeAll()
+    }
+}
+
 @MainActor @Observable
 final class AssistantEngine {
     enum Phase: Equatable {
@@ -179,9 +209,15 @@ final class AssistantEngine {
         registry.reviewProposal = { [weak self] proposal in await self?.requestProposal(proposal) ?? false }
     }
 
-    /// Every presentation opens on a fresh chat, as Craft does; history is
-    /// one tap away. The session itself is created on the first send, so
-    /// opening and closing leaves no empty chats behind.
+    /// Scope key used to retain chat history across related contexts (e.g.,
+    /// cards in the same subdeck review session) until New Chat is tapped.
+    var continuityScope: String {
+        resolvedLaunch.first?.continuityScopeID ?? contexts.first?.continuityScopeID ?? "collection"
+    }
+
+    /// Loads live context, prewarms on-device model if active, and resumes any
+    /// retained conversation for the current continuity scope unless the user
+    /// explicitly started a New Chat.
     func prepare() async {
         // Name what each chip only points at: a card by its front and deck,
         // a deck by its workload, the collection by its decks.
@@ -199,6 +235,11 @@ final class AssistantEngine {
             languageSession = session
         }
         await history.loadSessions()
+        if turns.isEmpty,
+           let rememberedID = AssistantScopeRetention.shared.sessionID(for: continuityScope, profileID: profile.id),
+           let existing = history.displayedSessions.first(where: { $0.id == rememberedID }) {
+            await select(existing)
+        }
     }
 
     // MARK: Turns
@@ -698,6 +739,7 @@ final class AssistantEngine {
         errorMessage = nil
         reaction = nil
         // A fresh chat starts on what the screen offered, like the first.
+        AssistantScopeRetention.shared.clear(scope: continuityScope, profileID: profile.id)
         contexts = resolvedLaunch
         sentContexts = []
         toolbox.contexts = modelContexts
@@ -729,6 +771,7 @@ final class AssistantEngine {
             turns = rebuilt
             activeSession = session
             history.activeSession = session
+            AssistantScopeRetention.shared.record(sessionID: session.id, for: continuityScope, profileID: profile.id)
             contexts = resolvedLaunch.filter { live in !saved.contains { $0.id == live.id } }
             sentContexts = saved
             toolbox.contexts = modelContexts
@@ -789,13 +832,15 @@ final class AssistantEngine {
     }
 
     /// Updates the auto-attached live context when the host view navigates to
-    /// another card or deck while the assistant stays open. Preserves the
-    /// active conversation and any manually attached chips.
+    /// another card or deck while the assistant stays open. Keeps the active
+    /// conversation across related contexts (e.g., cards in the same subdeck),
+    /// and switches to a retained or fresh chat when moving to an unrelated scope.
     func updateLiveContext(_ newContexts: [AssistantContext]) async {
         let incomingIDs = newContexts.map(\.id)
         let currentLaunchIDs = resolvedLaunch.map(\.id)
         guard incomingIDs != currentLaunchIDs else { return }
 
+        let oldScope = continuityScope
         var resolved: [AssistantContext] = []
         for context in newContexts { resolved.append(await toolbox.resolve(context)) }
 
@@ -805,6 +850,23 @@ final class AssistantEngine {
 
         resolvedLaunch = resolved
         liveContextIDs = newIDs
+        let newScope = continuityScope
+
+        if newScope != oldScope, phase == .idle {
+            if let rememberedID = AssistantScopeRetention.shared.sessionID(for: newScope, profileID: profile.id),
+               let existing = history.displayedSessions.first(where: { $0.id == rememberedID }) {
+                await select(existing)
+                return
+            } else if !turns.isEmpty {
+                turns = []
+                activeSession = nil
+                history.activeSession = nil
+                sentContexts = []
+                languageSession = nil
+                errorMessage = nil
+            }
+        }
+
         contexts = resolved + manual
         contextsChanged()
     }
@@ -830,6 +892,7 @@ final class AssistantEngine {
         let session = try await history.createSession(title: title)
         activeSession = session
         history.activeSession = session
+        AssistantScopeRetention.shared.record(sessionID: session.id, for: continuityScope, profileID: profile.id)
         store.metadata.contexts[session.id] = sentContexts
         store.save()
         return session

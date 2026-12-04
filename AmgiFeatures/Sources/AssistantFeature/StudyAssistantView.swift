@@ -248,7 +248,7 @@ struct AssistantChatView: View {
     // MARK: Header
 
     private var header: some View {
-        HStack(spacing: AmgiSpacing.md) {
+        HStack(spacing: AmgiSpacing.sm) {
             Menu { chatMenu } label: {
                 Image(systemName: "line.3.horizontal")
                     .modifier(HeaderButton())
@@ -259,13 +259,25 @@ struct AssistantChatView: View {
             #endif
             .buttonStyle(.plain)
             .accessibilityLabel("Chats")
+
             Spacer(minLength: 0)
+
+            // Craft-style floating title capsule; doubles as drag handle in floating mode.
             Text(engine.title)
-                .amgiFont(.bodyEmphasis)
+                .amgiFont(.captionBold)
                 .foregroundStyle(palette.textPrimary)
                 .lineLimit(1)
                 .contentTransition(.opacity)
+                .padding(.horizontal, AmgiSpacing.md)
+                .frame(height: headerControlSize)
+                .background(palette.surfaceElevated, in: Capsule())
+                .overlay {
+                    Capsule().strokeBorder(palette.separator.opacity(0.65), lineWidth: 0.6)
+                }
+                .shadow(color: .black.opacity(0.05), radius: 6, x: 0, y: 2)
+
             Spacer(minLength: 0)
+
             if !engine.turns.isEmpty {
                 Button { engine.newChat() } label: {
                     Image(systemName: "square.and.pencil").modifier(HeaderButton())
@@ -273,6 +285,15 @@ struct AssistantChatView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("New chat")
             }
+
+            if let minimize = panelChrome.minimize {
+                Button(action: minimize) {
+                    Image(systemName: "chevron.down").modifier(HeaderButton())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Minimize to prompt box")
+            }
+
             Button(action: close) {
                 Image(systemName: "xmark").modifier(HeaderButton())
             }
@@ -280,9 +301,24 @@ struct AssistantChatView: View {
             .accessibilityLabel("Close")
             .accessibilityIdentifier("assistant.close")
         }
-        .padding(.horizontal, AmgiSpacing.lg)
-        .padding(.top, AmgiSpacing.lg)
-        .padding(.bottom, AmgiSpacing.sm)
+        .padding(.horizontal, AmgiSpacing.md)
+        .padding(.top, AmgiSpacing.md)
+        .padding(.bottom, AmgiSpacing.xs)
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 3)
+                .onChanged { value in panelChrome.onHeaderDragChanged?(value.translation) }
+                .onEnded { _ in panelChrome.onHeaderDragEnded?() },
+            including: panelChrome.onHeaderDragChanged != nil ? .all : .subviews
+        )
+    }
+
+    private var headerControlSize: CGFloat {
+        #if os(macOS)
+        34
+        #else
+        38
+        #endif
     }
 
     @ViewBuilder private var chatMenu: some View {
@@ -416,12 +452,25 @@ private func copy(_ text: String) {
 
 private struct HeaderButton: ViewModifier {
     @Environment(\.palette) private var palette
+
+    private var size: CGFloat {
+        #if os(macOS)
+        34
+        #else
+        38
+        #endif
+    }
+
     func body(content: Content) -> some View {
         content
-            .font(.system(size: 16, weight: .semibold))
+            .font(.system(size: 14, weight: .semibold))
             .foregroundStyle(palette.textPrimary)
-            .frame(width: 44, height: 44)
-            .amgiMaterial(.regular, in: Circle(), interactive: true)
+            .frame(width: size, height: size)
+            .background(palette.surfaceElevated, in: Circle())
+            .overlay {
+                Circle().strokeBorder(palette.separator.opacity(0.65), lineWidth: 0.6)
+            }
+            .shadow(color: .black.opacity(0.05), radius: 6, x: 0, y: 2)
             .contentShape(Circle())
     }
 }
