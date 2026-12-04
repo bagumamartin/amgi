@@ -1,5 +1,8 @@
 #if os(macOS)
 import AmgiReviewCore
+import AmgiAppCore
+import Dependencies
+import AnkiClients
 package import AnkiKit
 import Foundation
 
@@ -10,54 +13,14 @@ import Foundation
 /// non-portable reads itself).
 package enum MCPDeviceTools {
     package static func response(for entry: AgentToolManifestEntry) async throws -> AgentToolCallResponse? {
-        guard entry.name == "get_review_context" else { return nil }
-        guard let snapshot = ReviewSessionContext.shared.currentSnapshot() else {
-            throw AgentToolError.unavailable
+        guard entry.name == ReviewContextTool.name else { return nil }
+        let snapshot = ReviewContextTool.snapshot(for: await AccountStore.shared.selectedContext)
+        var deckName: String?
+        if let id = snapshot?.currentDeckId {
+            @Dependency(\.deckClient) var decks
+            deckName = try? await decks.fetchAll().first { $0.id.rawValue == id }?.name
         }
-        let answered: [ToolJSON] = snapshot.answered.map { answer in
-            ["card_id": .number(Double(answer.cardId)), "rating": .string(answer.rating), "at_ms": .number(Double(answer.atMs))]
-        }
-        let structured: ToolJSON = [
-            "scope": .string(snapshot.isAllDecksScope ? "All Decks" : snapshot.deckName),
-            "deck_id": .number(Double(snapshot.deckId)),
-            "is_all_decks_scope": .bool(snapshot.isAllDecksScope),
-            "current_card_id": snapshot.currentCardId.map { .number(Double($0)) } ?? .null,
-            "current_note_id": snapshot.currentNoteId.map { .number(Double($0)) } ?? .null,
-            "card_ordinal": .number(Double(snapshot.cardOrdinal)),
-            "is_answer_revealed": .bool(snapshot.isAnswerRevealed),
-            "queue_remaining": .number(Double(snapshot.queueRemaining)),
-            "remaining_new": .number(Double(snapshot.remainingNew)),
-            "remaining_learning": .number(Double(snapshot.remainingLearning)),
-            "remaining_review": .number(Double(snapshot.remainingReview)),
-            "reviewed": .number(Double(snapshot.reviewed)),
-            "correct": .number(Double(snapshot.correct)),
-            "streak": .number(Double(snapshot.streak)),
-            "is_finished": .bool(snapshot.isFinished),
-            "answered": .array(answered),
-        ]
-        var lines = [
-            "scope: \(snapshot.isAllDecksScope ? "All Decks" : snapshot.deckName) (deckId \(snapshot.deckId))",
-            snapshot.currentCardId.map { "current card: id \($0), noteId \(snapshot.currentNoteId.map(String.init) ?? "?"), template ordinal \(snapshot.cardOrdinal)" }
-                ?? "current card: none (between cards)",
-            "answer: \(snapshot.isAnswerRevealed ? "revealed (back side visible)" : "hidden (front/question side)")",
-            "queue: \(snapshot.queueRemaining) remaining after current — new:\(snapshot.remainingNew) learning:\(snapshot.remainingLearning) review:\(snapshot.remainingReview)",
-            "session: \(snapshot.reviewed) answered, \(snapshot.correct) correct, streak \(snapshot.streak)\(snapshot.isFinished ? ", FINISHED" : "")",
-        ]
-        if !snapshot.answered.isEmpty {
-            lines.append("answered this session (oldest first):")
-            for answer in snapshot.answered.suffix(20) {
-                lines.append("  card \(answer.cardId) — \(answer.rating)")
-            }
-            if snapshot.answered.count > 20 {
-                lines.append("  … (\(snapshot.answered.count - 20) earlier answers omitted)")
-            }
-        }
-        return AgentToolCallResponse(
-            status: .ok,
-            tool: entry.name,
-            structured: structured,
-            text: lines.joined(separator: "\n")
-        )
+        return try ReviewContextTool.response(snapshot, currentDeckName: deckName)
     }
 }
 #endif

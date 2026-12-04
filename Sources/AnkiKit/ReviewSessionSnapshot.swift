@@ -31,6 +31,11 @@ public struct ReviewSessionSnapshot: Codable, Sendable, Equatable {
     /// Note of the current card — lets an agent fetch the full note
     /// (all fields, tags) with one `get_note` call.
     public var currentNoteId: Int64?
+    /// The deck the current card itself sits in — a subdeck of the scope
+    /// (or the filtered deck it was pulled into). nil between cards.
+    public var currentDeckId: Int64?
+    /// Time spent answering in this session, in milliseconds.
+    public var sessionTimeMs: Int
     /// Template ordinal of the current card within its note.
     public var cardOrdinal: UInt32
     /// Cards still ahead in this session's display queue (excludes the
@@ -76,7 +81,7 @@ public struct ReviewSessionSnapshot: Codable, Sendable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, updatedAtMs, deckId, deckName, isAllDecksScope
         case profileID, profileSelectionID
-        case currentCardId, currentNoteId, cardOrdinal, queueRemaining, isFinished, isWaitingForLearning
+        case currentCardId, currentNoteId, currentDeckId, sessionTimeMs, cardOrdinal, queueRemaining, isFinished, isWaitingForLearning
         case isAnswerRevealed
         case reviewed, correct, streak, remainingNew, remainingLearning, remainingReview
         case answered
@@ -93,6 +98,8 @@ public struct ReviewSessionSnapshot: Codable, Sendable, Equatable {
         profileSelectionID = try c.decodeIfPresent(UUID.self, forKey: .profileSelectionID)
         currentCardId = try c.decodeIfPresent(Int64.self, forKey: .currentCardId)
         currentNoteId = try c.decodeIfPresent(Int64.self, forKey: .currentNoteId)
+        currentDeckId = try c.decodeIfPresent(Int64.self, forKey: .currentDeckId)
+        sessionTimeMs = try c.decodeIfPresent(Int.self, forKey: .sessionTimeMs) ?? 0
         cardOrdinal = try c.decode(UInt32.self, forKey: .cardOrdinal)
         queueRemaining = try c.decode(Int.self, forKey: .queueRemaining)
         isFinished = try c.decode(Bool.self, forKey: .isFinished)
@@ -119,6 +126,8 @@ public struct ReviewSessionSnapshot: Codable, Sendable, Equatable {
         // from the MCP/persisted representation.
         try c.encodeIfPresent(currentCardId, forKey: .currentCardId)
         try c.encodeIfPresent(currentNoteId, forKey: .currentNoteId)
+        try c.encodeIfPresent(currentDeckId, forKey: .currentDeckId)
+        try c.encode(sessionTimeMs, forKey: .sessionTimeMs)
         try c.encode(cardOrdinal, forKey: .cardOrdinal)
         try c.encode(queueRemaining, forKey: .queueRemaining)
         try c.encode(isFinished, forKey: .isFinished)
@@ -152,8 +161,12 @@ public struct ReviewSessionSnapshot: Codable, Sendable, Equatable {
         remainingReview: Int,
         answered: [Answered],
         profileID: String? = nil,
-        profileSelectionID: UUID? = nil
+        profileSelectionID: UUID? = nil,
+        currentDeckId: Int64? = nil,
+        sessionTimeMs: Int = 0
     ) {
+        self.currentDeckId = currentDeckId
+        self.sessionTimeMs = sessionTimeMs
         self.schemaVersion = Self.schemaVersion
         self.updatedAtMs = Int64(Date.now.timeIntervalSince1970 * 1000)
         self.deckId = deckId

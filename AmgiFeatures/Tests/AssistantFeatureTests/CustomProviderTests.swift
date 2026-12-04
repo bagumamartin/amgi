@@ -191,9 +191,11 @@ struct CustomProviderTests {
             ModelCapabilities.parse(try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]))
         }
         let openRouter = try parse(#"{"id":"a","architecture":{"input_modalities":["text","image"]},"supported_parameters":["temperature"]}"#)
-        #expect(openRouter == ModelCapabilities(images: true, pdfs: false, tools: false))
+        #expect(openRouter == ModelCapabilities(images: true, pdfs: false, tools: false, audio: false))
         let openRouterFile = try parse(#"{"id":"b","architecture":{"input_modalities":["text","image","file"]},"supported_parameters":["tools"]}"#)
-        #expect(openRouterFile == .all)
+        #expect(openRouterFile == ModelCapabilities(images: true, pdfs: true, tools: true, audio: false))
+        let openRouterAudio = try parse(#"{"id":"c","architecture":{"input_modalities":["text","image","file","audio"]},"supported_parameters":["tools"]}"#)
+        #expect(openRouterAudio == .all)
         #expect(try parse(#"{"id":"m","capabilities":{"completion_chat":true,"function_calling":true,"vision":false}}"#)
                 == ModelCapabilities(images: false, pdfs: nil, tools: true))
         #expect(try parse(#"{"capabilities":["completion","vision"]}"#) == ModelCapabilities(images: true, pdfs: nil, tools: false))

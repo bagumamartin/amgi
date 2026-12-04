@@ -27,10 +27,14 @@ struct AssistantToolOutcome: Sendable, Equatable {
     var structured: JSONValue?
     var error: AgentToolError?
     var icon: String
+    /// Images the model should see. A tool result is text in every wire
+    /// format, so these ride on a message right after the round's results.
+    var images: [AssistantAttachment] = []
 
     init(
         kind: Kind, tool: String, text: String = "",
-        structured: JSONValue? = nil, error: AgentToolError? = nil, icon: String = "wrench.and.screwdriver"
+        structured: JSONValue? = nil, error: AgentToolError? = nil, icon: String = "wrench.and.screwdriver",
+        images: [AssistantAttachment] = []
     ) {
         self.kind = kind
         self.tool = tool
@@ -38,6 +42,7 @@ struct AssistantToolOutcome: Sendable, Equatable {
         self.structured = structured
         self.error = error
         self.icon = icon
+        self.images = images
     }
 
     /// The JSON payload sent to the model as the tool result: the typed

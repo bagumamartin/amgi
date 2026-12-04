@@ -6,6 +6,7 @@ enum ModelInput: String, Codable, CaseIterable, Sendable {
     case images
     case pdfs
     case tools
+    case audio
 
     /// Shown when a model turned the input down.
     var leftOutNote: String {
@@ -13,6 +14,7 @@ enum ModelInput: String, Codable, CaseIterable, Sendable {
         case .images: L10n.text("This model doesn't take images, so they were left out.")
         case .pdfs: L10n.text("This model doesn't take PDFs, so they were left out.")
         case .tools: L10n.text("This model can't use tools, so it answered without reading or changing your collection.")
+        case .audio: L10n.text("This model doesn't take audio, so card audio was left out.")
         }
     }
 }
@@ -22,6 +24,7 @@ struct ModelCapabilities: Codable, Hashable, Sendable {
     var images: Bool?
     var pdfs: Bool?
     var tools: Bool?
+    var audio: Bool?
 
     subscript(input: ModelInput) -> Bool? {
         get {
@@ -29,6 +32,7 @@ struct ModelCapabilities: Codable, Hashable, Sendable {
             case .images: images
             case .pdfs: pdfs
             case .tools: tools
+            case .audio: audio
             }
         }
         set {
@@ -36,19 +40,23 @@ struct ModelCapabilities: Codable, Hashable, Sendable {
             case .images: images = newValue
             case .pdfs: pdfs = newValue
             case .tools: tools = newValue
+            case .audio: audio = newValue
             }
         }
     }
 
-    var isEmpty: Bool { images == nil && pdfs == nil && tools == nil }
+    var isEmpty: Bool { images == nil && pdfs == nil && tools == nil && audio == nil }
 
     /// Fills what this leaves unknown from `fallback`.
     func filling(from fallback: ModelCapabilities) -> ModelCapabilities {
-        ModelCapabilities(images: images ?? fallback.images, pdfs: pdfs ?? fallback.pdfs, tools: tools ?? fallback.tools)
+        ModelCapabilities(
+            images: images ?? fallback.images, pdfs: pdfs ?? fallback.pdfs,
+            tools: tools ?? fallback.tools, audio: audio ?? fallback.audio
+        )
     }
 
-    static let all = ModelCapabilities(images: true, pdfs: true, tools: true)
-    static let none = ModelCapabilities(images: false, pdfs: false, tools: false)
+    static let all = ModelCapabilities(images: true, pdfs: true, tools: true, audio: true)
+    static let none = ModelCapabilities(images: false, pdfs: false, tools: false, audio: false)
 
     // MARK: Reading what services publish
 
@@ -68,6 +76,7 @@ struct ModelCapabilities: Codable, Hashable, Sendable {
         if let modalities = modalities?.map({ $0.lowercased() }) {
             result.images = modalities.contains("image")
             result.pdfs = modalities.contains("file") || modalities.contains("pdf") || modalities.contains("document")
+            result.audio = modalities.contains("audio")
         }
         if let parameters = entry["supported_parameters"] as? [String] {
             result.tools = parameters.contains("tools")
@@ -99,6 +108,7 @@ struct ModelCapabilities: Codable, Hashable, Sendable {
                        "not a multimodal", "not enabled", "only supports text", "cannot", "can't", "invalid"]
         guard refuses.contains(where: text.contains) else { return nil }
         let mentions: [(ModelInput, [String])] = [
+            (.audio, ["audio", "input_audio"]),
             (.images, ["image", "vision", "multimodal", "image_url"]),
             (.pdfs, ["pdf", "file", "document"]),
             (.tools, ["tool", "function"]),

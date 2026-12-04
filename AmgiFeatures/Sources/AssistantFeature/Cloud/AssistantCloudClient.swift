@@ -150,6 +150,8 @@ struct CloudConversation: Sendable {
                 parts.append(["type": "input_image", "image_url": .string(attachment.dataURL)])
             case (false, .pdf):
                 parts.append(["type": "input_file", "filename": .string(attachment.name), "file_data": .string(attachment.dataURL)])
+            case (_, .audio):
+                parts.append(contentsOf: mediaParts(attachment, label: nil))
             }
         }
         func textPart(_ value: String) -> JSONValue {
@@ -180,6 +182,7 @@ struct CloudConversation: Sendable {
             switch attachment.kind {
             case .image: parts.append(image(attachment))
             case .pdf: parts.append(["type": "file", "file": ["filename": .string(attachment.name), "file_data": .string(attachment.dataURL)]])
+            case .audio: parts.append(contentsOf: mediaParts(attachment, label: nil))
             }
         }
         for card in cardImages {
@@ -200,8 +203,11 @@ struct CloudConversation: Sendable {
             : ["role": "assistant", "content": .string(text)]
     }
 
-    /// Records the model's output and what the tools answered.
-    mutating func append(_ round: CloudRound, results: [(CloudToolCall, String)]) {
+    /// Records the model's output and what the tools answered. Images a
+    /// tool loaded follow the results as user content: no wire format takes
+    /// pixels inside a tool result.
+    mutating func append(_ round: CloudRound, results: [(CloudToolCall, String)], images: [AssistantAttachment] = []) {
+        let imageParts = toolImageParts(images)
         if isChat {
             // The assistant message with its tool_calls, then one `tool`
             // message per result.
@@ -209,17 +215,56 @@ struct CloudConversation: Sendable {
             for (call, output) in results {
                 input.append(["role": "tool", "tool_call_id": .string(call.id), "content": .string(output)])
             }
+            if !imageParts.isEmpty { input.append(["role": "user", "content": .array(imageParts)]) }
         } else if isAnthropic {
             input.append(["role": "assistant", "content": .array(round.items)])
+            // Anthropic wants the tool results first in the same user turn.
             input.append(["role": "user", "content": .array(results.map { call, output in
                 ["type": "tool_result", "tool_use_id": .string(call.id), "content": .string(output)]
-            })])
+            } + imageParts)])
         } else {
             input.append(contentsOf: round.items)
             for (call, output) in results {
                 input.append(["type": "function_call_output", "call_id": .string(call.id), "output": .string(output)])
             }
+            if !imageParts.isEmpty { input.append(["role": "user", "content": .array(imageParts)]) }
         }
+    }
+
+    private func toolImageParts(_ media: [AssistantAttachment]) -> [JSONValue] {
+        media.flatMap { mediaParts($0, label: "Card \($0.kind.rawValue) \($0.name), loaded by viewCardMedia.") }
+    }
+
+    /// One attachment as content parts in this request's wire format, with
+    /// an optional text label before it.
+    private func mediaParts(_ file: AssistantAttachment, label: String?) -> [JSONValue] {
+        var parts: [JSONValue] = []
+        if let label {
+            parts.append(isChat || isAnthropic
+                ? ["type": "text", "text": .string(label)]
+                : ["type": "input_text", "text": .string(label)])
+        }
+        let base64 = file.data.base64EncodedString()
+        switch (format, file.kind) {
+        case (.chatCompletions, .image):
+            parts.append(["type": "image_url", "image_url": ["url": .string(file.dataURL)]])
+        case (.chatCompletions, .pdf):
+            parts.append(["type": "file", "file": ["filename": .string(file.name), "file_data": .string(file.dataURL)]])
+        case (.anthropicMessages, .image):
+            parts.append(["type": "image", "source": ["type": "base64", "media_type": .string(file.mimeType), "data": .string(base64)]])
+        case (.anthropicMessages, .pdf):
+            parts.append(["type": "document", "title": .string(file.name), "source": ["type": "base64", "media_type": "application/pdf", "data": .string(base64)]])
+        case (.anthropicMessages, .audio):
+            // Messages has no audio input; the label alone says it exists.
+            break
+        case (_, .audio):
+            parts.append(["type": "input_audio", "input_audio": ["data": .string(base64), "format": .string(file.audioFormat)]])
+        case (_, .image):
+            parts.append(["type": "input_image", "image_url": .string(file.dataURL)])
+        case (_, .pdf):
+            parts.append(["type": "input_file", "filename": .string(file.name), "file_data": .string(file.dataURL)])
+        }
+        return parts
     }
 
     /// Without the reasoning items a model refused on replay.

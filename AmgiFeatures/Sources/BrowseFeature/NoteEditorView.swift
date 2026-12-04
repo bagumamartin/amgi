@@ -25,6 +25,9 @@ package struct NoteEditorView: View {
 
     @State private var showSavedConfirmation = false
     @State private var showParkedDraftPrompt = false
+    /// Set once a save lands; while nothing has changed since, the sheet's
+    /// Save button reads "Done" and dismisses.
+    @State private var hasSaved = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.palette) private var palette
 
@@ -93,13 +96,19 @@ package struct NoteEditorView: View {
         ToolbarItem(placement: cancelPlacement) {
             Button("Cancel") { cancel() }
                 .keyboardShortcut(.cancelAction)
+                .disabled(!model.hasUnsavedChanges || model.isSaving)
         }
         ToolbarItem(placement: savePlacement) {
-            Button("Save") {
-                Task { await saveEdits() }
+            if showsDone {
+                Button("Done") { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+            } else {
+                Button("Save") {
+                    Task { await saveEdits() }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(model.isSaving || !model.hasUnsavedChanges)
             }
-            .keyboardShortcut(.defaultAction)
-            .disabled(model.isSaving || showSavedConfirmation || !model.hasUnsavedChanges)
         }
         // The inspector close "x" is iOS-only: on macOS it rendered as a
         // stray top-left button next to Cancel/Save in the detail toolbar.
@@ -111,6 +120,11 @@ package struct NoteEditorView: View {
     }
 
     private var inspectorChrome: Bool { principalTitle != nil }
+
+    /// Sheet only: the inspector has no sheet to dismiss.
+    private var showsDone: Bool {
+        !inspectorChrome && hasSaved && !model.hasUnsavedChanges && !model.isSaving
+    }
 
     private var cancelPlacement: ToolbarItemPlacement {
         #if os(iOS)
@@ -169,6 +183,7 @@ package struct NoteEditorView: View {
     private func saveEdits() async {
         guard await model.save() else { return }
         NoteComposerDraftStore.clearEdit(noteID: model.noteID.rawValue)
+        hasSaved = true
         if inspectorChrome {
             onSave()
             return

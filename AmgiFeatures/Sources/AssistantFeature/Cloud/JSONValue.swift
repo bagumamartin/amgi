@@ -50,6 +50,7 @@ enum JSONValue: Sendable, Hashable, Codable, ExpressibleByStringLiteral, Express
     }
 
     var string: String? { if case .string(let value) = self { value } else { nil } }
+    var number: Double? { if case .number(let value) = self { value } else { nil } }
     var array: [JSONValue]? { if case .array(let value) = self { value } else { nil } }
     var object: [String: JSONValue]? { if case .object(let value) = self { value } else { nil } }
 

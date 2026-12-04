@@ -582,6 +582,7 @@ let package = Package(
             name: "MCPFeature",
             dependencies: [
                 "AmgiAppCore",
+                .product(name: "AnkiClients", package: "amgi"),
                 "AmgiAppShared",
                 "AmgiReviewCore",
                 .product(name: "AnkiKit", package: "amgi"),

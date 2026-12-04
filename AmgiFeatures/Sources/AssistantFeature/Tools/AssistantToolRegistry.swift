@@ -144,6 +144,17 @@ final class AssistantToolRegistry {
 
     private func runManifestTool(_ entry: AgentToolManifestEntry, args: ToolJSON) async -> AssistantToolOutcome {
         let icon = Self.icon(for: entry.effect)
+        // Live screen state the core cannot see: served in-process, as the
+        // Mac MCP server does.
+        if entry.name == ReviewContextTool.name {
+            guard let snapshot = ReviewContextTool.snapshot(for: toolbox.profile),
+                  let response = try? ReviewContextTool.response(
+                      snapshot, currentDeckName: await toolbox.deckFullName(snapshot.currentDeckId)
+                  ) else {
+                return .init(kind: .failed, tool: entry.name, text: "No review session is open.", error: .unavailable, icon: icon)
+            }
+            return Self.outcome(response, icon: icon)
+        }
         do {
             let result = try await runner.run(entry: entry, args: args, tier: tier) { [weak self] plan, entry in
                 self?.report(AssistantStep(

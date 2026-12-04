@@ -12,21 +12,67 @@ final class SquirrelRiveViewModel: RiveViewModel {
     /// (`SquirrelMascotVM`) required by `RiveModel.enableAutoBind(_:)`.
     private var boundViewModel: RiveDataBindingViewModel.Instance?
 
-    init(
+    /// Loads `squirrel_bury.riv` and binds it, or returns nil when the file
+    /// is missing or does not match what this code asks of it.
+    ///
+    /// rive-ios's convenience initializers `try!` the file load, the artboard
+    /// and the state machine, so a `.riv` re-exported with renamed parts
+    /// trapped the app at the end of every review. Everything is probed here
+    /// through the throwing `RiveModel` API first, preferring the contract's
+    /// names and falling back to the file's defaults, and the view model is
+    /// only built from a configuration already known to load.
+    static func make(
         asset: (name: String, bundle: Bundle),
+        onEvent: @escaping @MainActor (SquirrelMascotContract.Event) -> Void
+    ) -> SquirrelRiveViewModel? {
+        guard let model = try? RiveModel(
+            fileName: asset.name,
+            extension: SquirrelMascotContract.fileExtension,
+            in: asset.bundle,
+            loadCdn: false
+        ) else { return nil }
+
+        let artboardName: String?
+        if (try? model.setArtboard(SquirrelMascotContract.artboardName)) != nil {
+            artboardName = SquirrelMascotContract.artboardName
+        } else if (try? model.setArtboard()) != nil {
+            artboardName = nil
+        } else {
+            return nil
+        }
+
+        let stateMachineName: String?
+        if (try? model.setStateMachine(SquirrelMascotContract.stateMachineName)) != nil {
+            stateMachineName = SquirrelMascotContract.stateMachineName
+        } else if (try? model.setStateMachine()) != nil || (try? model.setAnimation()) != nil {
+            // nil lets Rive pick the same default it just found.
+            stateMachineName = nil
+        } else {
+            return nil
+        }
+
+        return SquirrelRiveViewModel(
+            model: model,
+            artboardName: artboardName,
+            stateMachineName: stateMachineName,
+            onEvent: onEvent
+        )
+    }
+
+    private init(
+        model: RiveModel,
+        artboardName: String?,
+        stateMachineName: String?,
         onEvent: @escaping @MainActor (SquirrelMascotContract.Event) -> Void
     ) {
         self.onEvent = onEvent
         super.init(
-            fileName: asset.name,
-            extension: SquirrelMascotContract.fileExtension,
-            in: asset.bundle,
-            stateMachineName: SquirrelMascotContract.stateMachineName,
+            model,
+            stateMachineName: stateMachineName,
             fit: .contain,
             alignment: .center,
             autoPlay: true,
-            artboardName: SquirrelMascotContract.artboardName,
-            loadCdn: false
+            artboardName: artboardName
         )
         riveModel?.enableAutoBind { [weak self] instance in
             self?.boundViewModel = instance

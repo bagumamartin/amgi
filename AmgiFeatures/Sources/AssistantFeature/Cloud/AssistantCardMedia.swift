@@ -49,6 +49,41 @@ struct AssistantCardMedia: Equatable, Sendable {
         return (CardText.plainText(text as String), sources)
     }
 
+    /// Every media file a field refers to, by kind: `<img src>` images,
+    /// `[sound:…]` audio (video files included — their sound track is what
+    /// a model can take), and PDFs linked or embedded by `href`/`src`/`data`.
+    static func mediaReferences(in html: String) -> [(source: String, kind: AssistantAttachment.Kind)] {
+        var found: [(String, AssistantAttachment.Kind)] = []
+        for source in field(html).sources {
+            found.append((source, source.lowercased().hasSuffix(".pdf") ? .pdf : .image))
+        }
+        let sound = try! NSRegularExpression(pattern: #"\[sound:([^\]]+)\]"#)
+        let ns = html as NSString
+        for match in sound.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
+            found.append((ns.substring(with: match.range(at: 1)).trimmingCharacters(in: .whitespaces), .audio))
+        }
+        let linked = try! NSRegularExpression(pattern: #"(?:href|src|data)\s*=\s*["']([^"']+\.pdf)["']"#, options: [.caseInsensitive])
+        for match in linked.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
+            found.append((ns.substring(with: match.range(at: 1)), .pdf))
+        }
+        var seen = Set<String>()
+        return found.filter { seen.insert($0.0).inserted }
+    }
+
+    /// The local file a field's media reference names, if it is collection
+    /// media (never a remote URL or a path outside the media folder).
+    static func localFile(_ source: String, mediaRoot: URL?) -> URL? {
+        // Fields hold names both raw ("my file.png") and URL-encoded.
+        let candidates = [source, source.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)].compactMap { $0 }
+        for candidate in candidates {
+            guard let url = URL(string: candidate, relativeTo: CardAssetPath.mediaBaseURL)?.absoluteURL,
+                  url.host?.lowercased() == "media",
+                  let file = CardAssetPath.resolve(url: url, mediaRoot: mediaRoot, bundleRoot: nil) else { continue }
+            return file
+        }
+        return nil
+    }
+
     @concurrent static func load(sources: [String], mediaRoot: URL?, availableSlots: Int) async throws -> Self {
         var images: [AssistantAttachment] = []
         var warnings: [String] = []

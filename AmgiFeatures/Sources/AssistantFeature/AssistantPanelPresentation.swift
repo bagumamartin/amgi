@@ -270,7 +270,7 @@ private struct AssistantPanelPresentation: ViewModifier {
                         .frame(width: 10)
                         .contentShape(Rectangle())
                         .gesture(
-                            DragGesture(minimumDistance: 2)
+                            DragGesture(minimumDistance: 2, coordinateSpace: .global)
                                 .onChanged { value in
                                     if pinnedResizeOrigin == nil { pinnedResizeOrigin = pinnedWidth }
                                     guard let origin = pinnedResizeOrigin else { return }
@@ -303,6 +303,7 @@ private struct AssistantPanelPresentation: ViewModifier {
                     AssistantCompactPromptBar(
                         initialPrompt: initialPrompt,
                         contexts: contexts,
+                        bottomClearance: floatingBottomClearance,
                         onRoute: onRoute,
                         onOpenNote: onOpenNote,
                         onNoteSaved: onNoteSaved,
@@ -345,7 +346,7 @@ private struct AssistantPanelPresentation: ViewModifier {
             .frame(width: 22, height: 22)
             .contentShape(Rectangle())
             .gesture(
-                DragGesture(minimumDistance: 2)
+                DragGesture(minimumDistance: 2, coordinateSpace: .global)
                     .onChanged { value in
                         if resizeOrigin == nil { resizeOrigin = panelSize }
                         guard let origin = resizeOrigin else { return }
@@ -374,6 +375,7 @@ private struct AssistantPanelPresentation: ViewModifier {
 private struct AssistantCompactPromptBar: View {
     let initialPrompt: String?
     let contexts: [AssistantContext]
+    let bottomClearance: CGFloat
     let onRoute: (@MainActor (AssistantRoute) -> Void)?
     let onOpenNote: (@MainActor (AssistantCitation) -> Void)?
     let onNoteSaved: (@MainActor () -> Void)?
@@ -402,9 +404,9 @@ private struct AssistantCompactPromptBar: View {
     var body: some View {
         VStack(spacing: 0) {
             if let engine {
-                VStack(spacing: AmgiSpacing.xs) {
-                    // Subtle top control strip: Expand (shows turn count if active) + Close
-                    HStack(spacing: AmgiSpacing.xs) {
+                VStack(spacing: 6) {
+                    // Compact floating control strip: Expand + Close, opaque-backed so content never bleeds through.
+                    HStack(spacing: 6) {
                         Button(action: onExpand) {
                             HStack(spacing: 5) {
                                 Image(systemName: "arrow.up.left.and.arrow.down.right")
@@ -416,8 +418,9 @@ private struct AssistantCompactPromptBar: View {
                             .foregroundStyle(palette.textSecondary)
                             .padding(.horizontal, 10)
                             .frame(height: 28)
-                            .amgiMaterial(.regular, in: Capsule(), interactive: true)
-                            .overlay { Capsule().strokeBorder(palette.separator.opacity(0.6), lineWidth: 0.5) }
+                            .background(palette.surfaceElevated, in: Capsule())
+                            .overlay { Capsule().strokeBorder(palette.separator.opacity(0.65), lineWidth: 0.6) }
+                            .shadow(color: .black.opacity(0.06), radius: 6, x: 0, y: 2)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Expand assistant")
@@ -427,8 +430,9 @@ private struct AssistantCompactPromptBar: View {
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(palette.textSecondary)
                                 .frame(width: 28, height: 28)
-                                .amgiMaterial(.regular, in: Circle(), interactive: true)
-                                .overlay { Circle().strokeBorder(palette.separator.opacity(0.6), lineWidth: 0.5) }
+                                .background(palette.surfaceElevated, in: Circle())
+                                .overlay { Circle().strokeBorder(palette.separator.opacity(0.65), lineWidth: 0.6) }
+                                .shadow(color: .black.opacity(0.06), radius: 6, x: 0, y: 2)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Close assistant")
@@ -436,7 +440,7 @@ private struct AssistantCompactPromptBar: View {
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, AmgiSpacing.md)
-                    .padding(.trailing, 52) // Clear the top-right mascot orb
+                    .padding(.trailing, 54) // Clear the top-right mascot orb
 
                     AssistantComposer(
                         engine: engine,
@@ -453,28 +457,32 @@ private struct AssistantCompactPromptBar: View {
                     )
                 }
                 .overlay(alignment: .topTrailing) {
-                    // Mascot orb perched cleanly in the top-right corner of the minimized prompt box.
+                    // Mascot orb perched cleanly on the top-right corner of the minimized prompt box.
                     Button(action: onExpand) {
                         AssistantHead(mood, gaze: focused ? CGPoint(x: -0.35, y: 0.55) : nil)
                             .frame(width: 34, height: 34)
                             .frame(width: 44, height: 44)
-                            .amgiMaterial(.regular, in: Circle(), interactive: true)
-                            .overlay { Circle().strokeBorder(palette.separator.opacity(0.6), lineWidth: 0.5) }
-                            .amgiMaterialElevation(Circle(), radius: 10, y: 4, opacity: 0.14)
+                            .background(palette.surfaceElevated, in: Circle())
+                            .overlay { Circle().strokeBorder(palette.separator.opacity(0.65), lineWidth: 0.6) }
+                            .shadow(color: .black.opacity(0.10), radius: 10, x: 0, y: 4)
                     }
                     .buttonStyle(.plain)
                     .padding(.trailing, AmgiSpacing.md)
-                    .offset(y: -4)
+                    .offset(y: 6)
                     .accessibilityLabel("Expand assistant")
                 }
                 .sheet(isPresented: $showContextPicker) { AssistantContextPicker(engine: engine).amgiSheetSize(.compact) }
                 .sheet(isPresented: $showConnections) { AssistantConnectionsSheet().amgiSheetSize(.form) }
             }
         }
-        .padding(.bottom, AmgiSpacing.xs)
+        // Clear the bottom tab bar / answer bar when the keyboard is dismissed;
+        // when focused, SwiftUI lifts the overlay cleanly above the keyboard.
+        .padding(.bottom, focused ? AmgiSpacing.xs : max(AmgiSpacing.sm, bottomClearance - 20))
+        .animation(.smooth(duration: 0.2), value: focused)
         .task {
             if let existing = engine {
                 await existing.updateLiveContext(contexts)
+                focused = true
                 return
             }
             do {
@@ -486,6 +494,11 @@ private struct AssistantCompactPromptBar: View {
                 }
                 if let onNoteSaved { created.toolbox.noteSaved = onNoteSaved }
                 engine = created
+                // Focus immediately once the composer mounts so the keyboard opens automatically.
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(60))
+                    focused = true
+                }
                 await created.prepare()
                 if let initialPrompt, !initialPrompt.isEmpty { created.draft = initialPrompt }
             } catch {

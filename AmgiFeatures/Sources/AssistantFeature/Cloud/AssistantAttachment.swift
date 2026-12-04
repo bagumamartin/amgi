@@ -2,12 +2,13 @@ import AmgiAppCore
 import CoreTransferable
 import Foundation
 import ImageIO
+import AVFoundation
 import UniformTypeIdentifiers
 
 /// A photo or PDF sent with one message. Cloud models only: Apple's
 /// on-device model takes text.
 struct AssistantAttachment: Identifiable, Hashable, Sendable {
-    enum Kind: String, Codable, Sendable { case image, pdf }
+    enum Kind: String, Codable, Sendable { case image, pdf, audio }
 
     let id: UUID
     let kind: Kind
@@ -33,6 +34,64 @@ struct AssistantAttachment: Identifiable, Hashable, Sendable {
             id: UUID(), kind: .image, name: name, data: jpeg, mimeType: "image/jpeg",
             thumbnail: downscaledJPEG(data, maxPixel: 160, quality: 0.7)
         )
+    }
+
+    static let maxAudioBytes = 20 * 1024 * 1024
+
+    /// The `format` audio inputs name: providers take mp3 and wav only.
+    var audioFormat: String { mimeType == "audio/mpeg" ? "mp3" : "wav" }
+
+    /// Card audio, as mp3 kept as-is or anything AVFoundation decodes
+    /// (m4a, aac, aiff, caf, a video's sound track) re-encoded as WAV.
+    /// Ogg/Opus has no system decoder and is refused.
+    static func audio(at url: URL, name: String) throws -> AssistantAttachment {
+        let ext = url.pathExtension.lowercased()
+        if ext == "mp3" || ext == "wav" {
+            let data = try Data(contentsOf: url)
+            guard data.count <= maxAudioBytes else { throw AssistantAttachmentError.tooLarge(name) }
+            return AssistantAttachment(
+                id: UUID(), kind: .audio, name: name, data: data,
+                mimeType: ext == "mp3" ? "audio/mpeg" : "audio/wav", thumbnail: nil
+            )
+        }
+        let data = try wavData(from: url, name: name)
+        guard data.count <= maxAudioBytes else { throw AssistantAttachmentError.tooLarge(name) }
+        return AssistantAttachment(id: UUID(), kind: .audio, name: name, data: data, mimeType: "audio/wav", thumbnail: nil)
+    }
+
+    /// 16 kHz mono 16-bit PCM: plenty for speech, small enough to send.
+    private static func wavData(from url: URL, name: String) throws -> Data {
+        guard let input = try? AVAudioFile(forReading: url) else { throw AssistantAttachmentError.unreadable(name) }
+        let outputURL = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).wav")
+        defer { try? FileManager.default.removeItem(at: outputURL) }
+        guard let target = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true),
+              let converter = AVAudioConverter(from: input.processingFormat, to: target)
+        else { throw AssistantAttachmentError.unreadable(name) }
+        // Scoped so the writer is released — and the file closed — before
+        // it is read back.
+        do {
+        let output = try AVAudioFile(forWriting: outputURL, settings: target.settings, commonFormat: .pcmFormatInt16, interleaved: true)
+        let chunk: AVAudioFrameCount = 8192
+        while true {
+            guard let source = AVAudioPCMBuffer(pcmFormat: input.processingFormat, frameCapacity: chunk) else { break }
+            try input.read(into: source, frameCount: chunk)
+            if source.frameLength == 0 { break }
+            let ratio = target.sampleRate / input.processingFormat.sampleRate
+            let capacity = AVAudioFrameCount(Double(source.frameLength) * ratio) + 32
+            guard let converted = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { break }
+            var fed = false
+            var error: NSError?
+            converter.convert(to: converted, error: &error) { _, status in
+                if fed { status.pointee = .noDataNow; return nil }
+                fed = true
+                status.pointee = .haveData
+                return source
+            }
+            if let error { throw error }
+            if converted.frameLength > 0 { try output.write(from: converted) }
+        }
+        }
+        return try Data(contentsOf: outputURL)
     }
 
     static func pdf(_ data: Data, name: String) throws -> AssistantAttachment {

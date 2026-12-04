@@ -37,8 +37,12 @@ struct AssistantComposer: View {
                 .textFieldStyle(.plain)
                 .lineLimit(1...8)
                 .focused(focused)
+                #if os(macOS)
                 .submitLabel(.send)
                 .onSubmit(send)
+                #else
+                .submitLabel(.return)
+                #endif
                 .padding(.horizontal, AmgiSpacing.xs)
                 .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
                 .contentShape(Rectangle())
@@ -49,7 +53,7 @@ struct AssistantComposer: View {
                     .foregroundStyle(palette.warning)
                     .padding(.horizontal, AmgiSpacing.xs)
             }
-            HStack(spacing: AmgiSpacing.sm) {
+            HStack(spacing: 6) {
                 plusMenu
                 AssistantModelMenu(engine: engine, showConnections: showConnections)
                 if engine.model.provider == .chatGPT {
@@ -407,7 +411,7 @@ struct AssistantModelMenu: View {
                     .foregroundStyle(palette.textTertiary)
             }
             .foregroundStyle(palette.textSecondary)
-            .padding(.horizontal, AmgiSpacing.md)
+            .padding(.horizontal, 10)
             .frame(height: 34)
             .background(palette.background, in: Capsule())
             .contentShape(Capsule())

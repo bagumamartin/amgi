@@ -18,6 +18,7 @@ enum DeviceTools {
         ]
         if toolbox.contexts.isReader { specs.append(findGaps(toolbox)) }
         if toolbox.noteID != nil { specs.append(fixThisCard(toolbox)) }
+        if toolbox.isCloud, toolbox.takesAnyMedia { specs.append(viewCardMedia(toolbox)) }
         return specs
     }
 
@@ -70,6 +71,28 @@ enum DeviceTools {
             source: .device
         ) { _ in
             await toolbox.findGaps()
+        }
+    }
+
+    // MARK: Card media
+
+    private static func viewCardMedia(_ toolbox: AssistantToolbox) -> AssistantToolSpec {
+        AssistantToolSpec(
+            name: "viewCardMedia",
+            description: "See or hear the media in a note's fields: images, audio and PDFs. Fields only show media by filename ([Image: name], <img src=...>, [sound:name]); call this with the note id to receive the files themselves before describing, explaining or editing that card. Never say a file is missing without calling this first.",
+            inputSchema: [
+                "type": "object",
+                "properties": [
+                    "note_id": ["type": "integer", "description": "The note whose media to load. Omit for the attached card."],
+                ],
+                "additionalProperties": false,
+            ],
+            effect: .read,
+            source: .device
+        ) { args in
+            let raw = args["note_id"]
+            let id = raw?.number.map { Int64($0) } ?? raw?.string.flatMap { Int64($0) }
+            return await toolbox.viewCardMedia(noteID: id)
         }
     }
 

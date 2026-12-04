@@ -97,6 +97,13 @@ final class AssistantToolbox {
     var sources: [AssistantSource] = []
     /// Whether the turn runs on a cloud model, which gets more retrieval.
     var isCloud = false
+    /// Which media that model reads; viewCardMedia is offered when any.
+    var takesImages = false
+    var takesPDFs = false
+    var takesAudio = false
+    var takesAnyMedia: Bool { takesImages || takesPDFs || takesAudio }
+    /// The active collection's media folder.
+    var mediaRoot: () -> URL? = { nil }
     /// Set when the turn in progress saved something — the head celebrates.
     var savedCount = 0
     /// The capability tier tool calls run at (`write`, or `full` when the
@@ -471,6 +478,79 @@ final class AssistantToolbox {
         }
     }
 
+    // MARK: Card media
+
+    /// Loads the media a note's fields reference — images, audio, PDFs —
+    /// so the model can see or hear them. Text tools only ever return the
+    /// `<img src>` / `[sound:…]` filename. Kinds the model doesn't take are
+    /// reported, not sent.
+    func viewCardMedia(noteID: Int64?) async -> AssistantToolOutcome {
+        let tool = "viewCardMedia"
+        let icon = "photo.on.rectangle"
+        guard let id = noteID ?? self.noteID else {
+            return .init(kind: .failed, tool: tool, error: .invalidInput(field: "note_id", reason: "Give the id of the note whose media to view."), icon: icon)
+        }
+        guard let note = try? await notes.fetch(NoteID(id)) else {
+            return .init(kind: .failed, tool: tool, error: .notFound, icon: icon)
+        }
+        let references = note.flds.components(separatedBy: "\u{1f}").flatMap { AssistantCardMedia.mediaReferences(in: $0) }
+        guard !references.isEmpty else {
+            return .init(kind: .ok, tool: tool, text: "Note \(id) has no images, audio or PDFs in its fields.", icon: icon)
+        }
+        let root = mediaRoot()
+        let accepts: [AssistantAttachment.Kind: Bool] = [.image: takesImages, .pdf: takesPDFs, .audio: takesAudio]
+        let (files, notes) = await Self.loadMedia(references, root: root, accepts: accepts)
+        var text = files.isEmpty
+            ? "None of note \(id)'s media could be attached."
+            : "Attached from note \(id), right after these tool results: " + files.map { "\($0.kind.rawValue) \($0.name)" }.joined(separator: ", ") + "."
+        if !notes.isEmpty { text += " " + notes.joined(separator: " ") }
+        return .init(
+            kind: files.isEmpty ? .failed : .ok, tool: tool,
+            text: text,
+            structured: [
+                "note_id": .number(Double(id)),
+                "attached": .array(files.map { ["name": .string($0.name), "kind": .string($0.kind.rawValue)] }),
+                "not_attached": .array(notes.map { .string($0) }),
+            ],
+            error: files.isEmpty ? .unavailable : nil,
+            icon: icon,
+            images: files
+        )
+    }
+
+    @concurrent private static func loadMedia(
+        _ references: [(source: String, kind: AssistantAttachment.Kind)],
+        root: URL?, accepts: [AssistantAttachment.Kind: Bool]
+    ) async -> ([AssistantAttachment], [String]) {
+        var files: [AssistantAttachment] = []
+        var notes: [String] = []
+        for (source, kind) in references {
+            guard accepts[kind] == true else {
+                notes.append("\(source): this model doesn't take \(kind.rawValue).")
+                continue
+            }
+            guard files.count < AssistantAttachment.limit else {
+                notes.append("\(source): not attached; at most \(AssistantAttachment.limit) files per call.")
+                continue
+            }
+            guard let file = AssistantCardMedia.localFile(source, mediaRoot: root),
+                  FileManager.default.fileExists(atPath: file.path) else {
+                notes.append("\(source): not in this device's media folder (missing, or not synced yet).")
+                continue
+            }
+            do {
+                switch kind {
+                case .image: files.append(try AssistantAttachment.image(Data(contentsOf: file), name: source))
+                case .pdf: files.append(try AssistantAttachment.pdf(Data(contentsOf: file), name: source))
+                case .audio: files.append(try AssistantAttachment.audio(at: file, name: source))
+                }
+            } catch {
+                notes.append("\(source): couldn't be read as \(kind.rawValue) (unsupported format or too large).")
+            }
+        }
+        return (files, notes)
+    }
+
     // MARK: Fix this card
 
     // MARK: Context
@@ -530,10 +610,117 @@ final class AssistantToolbox {
     }
 
     /// Every deck, for the context picker.
+    // MARK: Where the user is
+
+    /// What the model needs to resolve "today", "this deck", "this
+    /// subdeck", "this session" whether or not a chip is attached: the time,
+    /// the screen, the live review session, and the deck tree around the
+    /// deck in focus (its parents, siblings and subdecks). Built fresh for
+    /// every message. `compact` keeps it within Apple's small window.
+    func ambient(screen: [AssistantContext], compact: Bool) async -> String {
+        var lines: [String] = []
+        let now = Date()
+        let zone = TimeZone.current
+        let stamp = now.formatted(Date.FormatStyle(date: .complete, time: .shortened).locale(Locale(identifier: "en_GB")))
+        let offset = zone.secondsFromGMT(for: now) / 3600
+        lines.append("Now: \(stamp), time zone \(zone.identifier) (UTC\(offset >= 0 ? "+" : "")\(offset)). \"Today\" for due cards and reviews is the study day, which starts at the collection's rollover hour (4 am unless the user changed it).")
+
+        let screenLines = screen.map(Self.screenLine).filter { !$0.isEmpty }
+        lines.append("On screen: " + (screenLines.isEmpty ? "nothing specific" : screenLines.joined(separator: "; ")))
+
+        let snapshot = ReviewContextTool.snapshot(for: profile)
+        let tree = (try? await decks.fetchTree()) ?? []
+        let all = Self.flatten(tree)
+        func name(_ id: Int64?) -> String? { id.flatMap { id in all.first { $0.id.rawValue == id }?.fullName } }
+        if let snapshot, !snapshot.isFinished || screen.contains(where: { $0.type == .review }) {
+            lines.append("Live review session:\n" + ReviewContextTool.summary(
+                snapshot, currentDeckName: name(snapshot.currentDeckId), answers: compact ? 0 : 10
+            ))
+        }
+
+        // The deck in focus: the one on screen, else the reviewed card's own
+        // deck, else the review's scope.
+        let focusID = screen.first(where: { $0.type == .deck })?.deckID
+            ?? (screen.contains { $0.type == .review } ? (snapshot?.currentDeckId ?? snapshot?.deckId) : nil)
+            ?? screen.first(where: { $0.type == .stats })?.deckID
+        if let focusID, focusID != 0, let path = Self.path(to: focusID, in: tree) {
+            lines.append(Self.treeAround(path, compact: compact))
+        } else if !tree.isEmpty {
+            let shown = tree.prefix(compact ? 10 : 40)
+            lines.append("Top-level decks (due today: new/learning/review):\n" + shown.map { "- \($0.name) (\(Self.counts($0)))" }.joined(separator: "\n")
+                + (tree.count > shown.count ? "\n- … \(tree.count - shown.count) more" : ""))
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func screenLine(_ context: AssistantContext) -> String {
+        let place = context.subtitle.isEmpty ? "" : " (\(context.subtitle))"
+        switch context.type {
+        case .deck: return "the deck \"\(context.title)\"\(place)"
+        case .review: return "reviewing a card\(place)"
+        case .note: return "the note \"\(context.title)\" open in the browser"
+        case .collection, .library: return "the Library (all decks)"
+        case .today: return "the Study screen (what is due today)"
+        case .stats: return "Statistics\(place)"
+        case .search: return "a search for \(context.title)"
+        case .shelf: return "the reading shelf"
+        case .book, .chapter, .page, .passage: return "reading: \(context.title)\(place)"
+        }
+    }
+
+    private static func counts(_ node: DeckTreeNode) -> String {
+        "\(node.counts.newCount)/\(node.counts.learnCount)/\(node.counts.reviewCount)"
+    }
+
+    /// Root-to-deck chain of nodes.
+    static func path(to id: Int64, in nodes: [DeckTreeNode]) -> [DeckTreeNode]? {
+        for node in nodes {
+            if node.id.rawValue == id { return [node] }
+            if let rest = path(to: id, in: node.children) { return [node] + rest }
+        }
+        return nil
+    }
+
+    /// The focus deck with its ancestors, siblings and subdecks, ids
+    /// included so tools can be called on any of them.
+    static func treeAround(_ path: [DeckTreeNode], compact: Bool) -> String {
+        guard let deck = path.last else { return "" }
+        func line(_ node: DeckTreeNode, _ depth: Int, mark: String = "") -> String {
+            String(repeating: "  ", count: depth) + "- \(node.name) [id \(node.id.rawValue)] (\(counts(node)))\(mark)"
+        }
+        var out = ["Deck in focus: \(deck.fullName) (id \(deck.id.rawValue)). Its place in the tree (due today: new/learning/review; counts include subdecks):"]
+        for (depth, ancestor) in path.dropLast().enumerated() {
+            out.append(line(ancestor, depth, mark: depth == path.count - 2 ? " ← parent" : ""))
+        }
+        let depth = path.count - 1
+        let siblings = path.count > 1 ? path[path.count - 2].children : [deck]
+        let limit = compact ? 8 : 40
+        for sibling in siblings.prefix(limit) {
+            if sibling.id == deck.id {
+                out.append(line(sibling, depth, mark: " ← THIS DECK"))
+                for child in sibling.children.prefix(limit) {
+                    out.append(line(child, depth + 1, mark: " (subdeck)"))
+                    if !compact {
+                        for grandchild in child.children.prefix(12) { out.append(line(grandchild, depth + 2)) }
+                    }
+                }
+            } else {
+                out.append(line(sibling, depth, mark: path.count > 1 ? " (sibling)" : ""))
+            }
+        }
+        if siblings.count > limit { out.append(String(repeating: "  ", count: depth) + "- … \(siblings.count - limit) more") }
+        return out.joined(separator: "\n")
+    }
+
     func allDecks() async -> [AssistantContext] {
         let all = (try? await decks.fetchAll()) ?? []
         return all.map { AssistantContext.deck(id: $0.id.rawValue, name: $0.name) }
             .sorted { $0.subtitle + $0.title < $1.subtitle + $1.title }
+    }
+
+    func deckFullName(_ id: Int64?) async -> String? {
+        guard let id else { return nil }
+        return await deckName(id)
     }
 
     private func deckName(_ id: Int64) async -> String? {

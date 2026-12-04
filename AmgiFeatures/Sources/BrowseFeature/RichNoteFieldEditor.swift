@@ -942,7 +942,22 @@ private struct NoteFieldAppKitHost: NSViewRepresentable {
         scrollView.hasHorizontalScroller = false
         scrollView.borderType = .noBorder
 
-        let textView = NoteFieldMacTextView(frame: scrollView.contentView.bounds, textContainer: nil)
+        // An explicit TextKit 1 stack. `init(frame:textContainer: nil)` gives a
+        // text view with no storage, layout manager or container: loaded
+        // fields came up empty and a click never placed a caret. Everything
+        // below (list markers, sizing, image hit-testing) uses the layout
+        // manager, so TextKit 1 it is.
+        let storage = NSTextStorage()
+        let layoutManager = NSLayoutManager()
+        storage.addLayoutManager(layoutManager)
+        let container = NSTextContainer(
+            containerSize: NSSize(width: scrollView.contentSize.width, height: .greatestFiniteMagnitude)
+        )
+        container.widthTracksTextView = true
+        layoutManager.addTextContainer(container)
+        let textView = NoteFieldMacTextView(frame: scrollView.contentView.bounds, textContainer: container)
+        textView.minSize = NSSize(width: 0, height: 0)
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
         scrollView.documentView = textView
         textView.delegate = context.coordinator
         textView.isEditable = true

@@ -229,6 +229,29 @@ public final class ReviewSession {
         UInt32(max(0, currentQueuedCard?.card.ord ?? 0))
     }
 
+    /// The current card's track record, for the review inspector.
+    public struct CardHistory: Equatable, Sendable {
+        /// Times the card has been answered before.
+        public let reviews: Int
+        /// Times it was forgotten after graduating.
+        public let lapses: Int
+        /// Current interval in days; 0 while new or in learning steps.
+        public let intervalDays: Int
+    }
+
+    /// The deck the card on screen sits in (a subdeck of the scope).
+    public var currentCardDeckID: DeckID? { currentQueuedCard?.card.did }
+
+    public var currentCardHistory: CardHistory? {
+        guard let card = currentQueuedCard?.card else { return nil }
+        let isReviewType = card.type == 2 || card.type == 3
+        return CardHistory(
+            reviews: Int(max(card.reps, 0)),
+            lapses: Int(max(card.lapses, 0)),
+            intervalDays: isReviewType ? Int(max(card.ivl, 0)) : 0
+        )
+    }
+
     public struct TemplateTarget: Identifiable, Equatable, Sendable {
         public let id = UUID()
         public let notetypeId: NotetypeID
@@ -501,7 +524,9 @@ public final class ReviewSession {
                 )
             },
             profileID: profile.id,
-            profileSelectionID: profile.selectionID
+            profileSelectionID: profile.selectionID,
+            currentDeckId: currentQueuedCard?.card.did.rawValue,
+            sessionTimeMs: sessionStats.totalTimeMs
         )
         ReviewSessionContext.shared.publish(snapshot, ownerID: sessionID)
     }

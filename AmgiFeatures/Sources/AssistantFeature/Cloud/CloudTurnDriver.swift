@@ -61,6 +61,9 @@ struct CloudTurnDriver: Sendable {
     /// Runs a finished round's tool calls, returning their results in order.
     /// Main-actor isolated: the engine runs the review sheets from here.
     var runTools: @MainActor @Sendable (CloudConversation, [CloudToolCall]) async throws -> [(CloudToolCall, String)]
+    /// Images the round's tools produced (viewCardImages), handed over once
+    /// and sent with the next request.
+    var takeToolImages: @MainActor @Sendable () -> [AssistantAttachment] = { [] }
 
     enum Result: Sendable, Equatable {
         /// The model answered in prose (or called nothing).
@@ -85,7 +88,7 @@ struct CloudTurnDriver: Sendable {
             guard !round.calls.isEmpty else { return (.finished, box.value) }
             rounds += 1
             let results = try await runTools(box.value, round.calls)
-            box.value.append(round, results: results)
+            box.value.append(round, results: results, images: await takeToolImages())
             if rounds >= maxToolRounds { return (.budgetExhausted, box.value) }
         }
     }

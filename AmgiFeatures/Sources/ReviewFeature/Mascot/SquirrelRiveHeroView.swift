@@ -51,6 +51,9 @@ private struct LiveSquirrelRiveCanvas: View {
     let onBuryComplete: () -> Void
 
     @State private var viewModel: SquirrelRiveViewModel?
+    /// The `.riv` would not load as the contract describes: draw the
+    /// built-in scene instead of an empty hero.
+    @State private var loadFailed = false
     @State private var didFireImpactForCurrentReplay = false
     @State private var didCompleteForCurrentReplay = false
     @State private var impactPulse = 0
@@ -61,6 +64,11 @@ private struct LiveSquirrelRiveCanvas: View {
         Group {
             if let viewModel {
                 viewModel.view()
+            } else if loadFailed {
+                SquirrelPlantingScene(
+                    replayID: replayID,
+                    onPlantingComplete: onBuryComplete
+                )
             } else {
                 Color.clear
             }
@@ -92,7 +100,11 @@ private struct LiveSquirrelRiveCanvas: View {
     private func startPlayback() async {
         didFireImpactForCurrentReplay = false
         didCompleteForCurrentReplay = false
-        let model = ensureViewModel()
+        guard let model = ensureViewModel() else {
+            // The fallback scene reports its own completion.
+            loadFailed = true
+            return
+        }
         model.apply(outcome: outcome, isDarkMode: isDarkMode, reduceMotion: reduceMotion)
 
         if reduceMotion {
@@ -122,13 +134,13 @@ private struct LiveSquirrelRiveCanvas: View {
         }
     }
 
-    private func ensureViewModel() -> SquirrelRiveViewModel {
+    private func ensureViewModel() -> SquirrelRiveViewModel? {
         if let viewModel {
             return viewModel
         }
-        let created = SquirrelRiveViewModel(asset: asset) { event in
+        guard let created = SquirrelRiveViewModel.make(asset: asset, onEvent: { event in
             handleRiveEvent(event)
-        }
+        }) else { return nil }
         viewModel = created
         return created
     }

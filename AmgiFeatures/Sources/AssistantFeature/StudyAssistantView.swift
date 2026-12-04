@@ -262,22 +262,6 @@ struct AssistantChatView: View {
 
             Spacer(minLength: 0)
 
-            // Craft-style floating title capsule; doubles as drag handle in floating mode.
-            Text(engine.title)
-                .amgiFont(.captionBold)
-                .foregroundStyle(palette.textPrimary)
-                .lineLimit(1)
-                .contentTransition(.opacity)
-                .padding(.horizontal, AmgiSpacing.md)
-                .frame(height: headerControlSize)
-                .background(palette.surfaceElevated, in: Capsule())
-                .overlay {
-                    Capsule().strokeBorder(palette.separator.opacity(0.65), lineWidth: 0.6)
-                }
-                .shadow(color: .black.opacity(0.05), radius: 6, x: 0, y: 2)
-
-            Spacer(minLength: 0)
-
             if !engine.turns.isEmpty {
                 Button { engine.newChat() } label: {
                     Image(systemName: "square.and.pencil").modifier(HeaderButton())
@@ -301,12 +285,29 @@ struct AssistantChatView: View {
             .accessibilityLabel("Close")
             .accessibilityIdentifier("assistant.close")
         }
+        .overlay(alignment: .center) {
+            // Craft-style floating title capsule, always dead-center regardless of trailing button count.
+            Text(engine.title)
+                .amgiFont(.captionBold)
+                .foregroundStyle(palette.textPrimary)
+                .lineLimit(1)
+                .contentTransition(.opacity)
+                .padding(.horizontal, AmgiSpacing.md)
+                .frame(height: headerControlSize)
+                .frame(maxWidth: 160)
+                .background(palette.surfaceElevated, in: Capsule())
+                .overlay {
+                    Capsule().strokeBorder(palette.separator.opacity(0.65), lineWidth: 0.6)
+                }
+                .shadow(color: .black.opacity(0.05), radius: 6, x: 0, y: 2)
+                .allowsHitTesting(false)
+        }
         .padding(.horizontal, AmgiSpacing.md)
         .padding(.top, AmgiSpacing.md)
         .padding(.bottom, AmgiSpacing.xs)
         .contentShape(Rectangle())
         .gesture(
-            DragGesture(minimumDistance: 3)
+            DragGesture(minimumDistance: 3, coordinateSpace: .global)
                 .onChanged { value in panelChrome.onHeaderDragChanged?(value.translation) }
                 .onEnded { _ in panelChrome.onHeaderDragEnded?() },
             including: panelChrome.onHeaderDragChanged != nil ? .all : .subviews
@@ -779,12 +780,6 @@ private struct SuggestionButton: View {
                     .foregroundStyle(palette.textPrimary)
                     .lineLimit(1)
                     .multilineTextAlignment(.leading)
-                if !suggestion.sends {
-                    Image(systemName: "text.cursor")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(palette.textTertiary)
-                        .accessibilityHidden(true)
-                }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, AmgiSpacing.sm)

@@ -134,7 +134,9 @@ package struct ReviewView: View {
         return [
             .card(
                 noteID: session.currentNote?.id.rawValue,
-                deckID: deckId.rawValue,
+                // The card's own (sub)deck, not the deck the review was
+                // started from: "this deck" in review means where the card is.
+                deckID: session.currentCardDeckID?.rawValue ?? deckId.rawValue,
                 deckName: activeDeck.isEmpty ? nil : activeDeck
             )
         ]

@@ -158,7 +158,11 @@ final class AssistantProviderStore {
     func capabilities(for model: AssistantModel) -> ModelCapabilities {
         switch model.provider {
         case .apple: return .none
-        case .chatGPT, .openAI, .anthropic: return .all
+        // Audio is the one input not every first-party model takes: it is
+        // tried, and a rejection is remembered per model. Anthropic's
+        // Messages API has no audio input at all.
+        case .chatGPT, .openAI: return (learnedCapabilities[model.id] ?? ModelCapabilities()).filling(from: .all)
+        case .anthropic: return ModelCapabilities(images: true, pdfs: true, tools: true, audio: false)
         case .custom(let id):
             let fallback = customProviders.first { $0.id == id }?.fallback ?? CustomProviderConfig.defaultFallback
             let learned = learnedCapabilities[model.id] ?? ModelCapabilities()
@@ -179,7 +183,7 @@ final class AssistantProviderStore {
     /// A model turned this input down: never send it to that model again,
     /// until the user refreshes the provider's models.
     func learn(_ model: AssistantModel, rejects input: ModelInput) {
-        guard model.provider.isCustom else { return }
+        guard model.provider.isCustom || input == .audio else { return }
         learnedCapabilities[model.id, default: ModelCapabilities()][input] = false
         persistCapabilities()
     }

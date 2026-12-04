@@ -90,41 +90,46 @@ package struct AddNoteView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
-            Button(leadingActionTitle) { handleLeadingAction() }
+            Button("Cancel") { cancelNote() }
                 .keyboardShortcut(.cancelAction)
+                .disabled(!model.hasFieldContent || model.isSaving)
         }
         ToolbarItem(placement: .confirmationAction) {
-            Button("Add") {
-                Task {
-                    if await model.save() {
-                        NoteComposerDraftStore.deleteAdd(id: sessionDraftID)
-                        sessionDraftID = UUID()
-                        onSave()
-                        model.resetForNextNote()
-                        withAnimation(AmgiMotion.momentum) { showAddedConfirmation = true }
-                        try? await Task.sleep(for: .seconds(1.5))
-                        withAnimation(AmgiMotion.standard) { showAddedConfirmation = false }
+            if showsDone {
+                Button("Done") { requestDismiss() }
+                    .keyboardShortcut(.defaultAction)
+            } else {
+                Button("Add") {
+                    Task {
+                        if await model.save() {
+                            NoteComposerDraftStore.deleteAdd(id: sessionDraftID)
+                            sessionDraftID = UUID()
+                            onSave()
+                            model.resetForNextNote()
+                            withAnimation(AmgiMotion.momentum) { showAddedConfirmation = true }
+                            try? await Task.sleep(for: .seconds(1.5))
+                            withAnimation(AmgiMotion.standard) { showAddedConfirmation = false }
+                        }
                     }
                 }
+                .keyboardShortcut(.defaultAction)
+                .disabled(model.isSaving || !model.hasFieldContent)
             }
-            .keyboardShortcut(.defaultAction)
-            .disabled(model.isSaving || !model.hasFieldContent || showAddedConfirmation)
         }
     }
 
-    private var leadingActionTitle: String {
-        if model.hasFieldContent { return "Clear" }
-        if model.addedCount > 0 { return "Done" }
-        return "Cancel"
+    /// After a note is added and before anything new is typed, the confirm
+    /// button reads "Done" and dismisses; typing the next note brings "Add"
+    /// back.
+    private var showsDone: Bool {
+        model.addedCount > 0 && !model.hasFieldContent && !model.isSaving
     }
 
-    private func handleLeadingAction() {
-        if model.hasFieldContent {
-            NoteComposerDraftStore.deleteAdd(id: sessionDraftID)
-            sessionDraftID = UUID()
-            model.resetForNextNote()
-            return
-        }
+    /// Cancel discards what was typed (and its draft) and closes the sheet.
+    private func cancelNote() {
+        NoteComposerDraftStore.deleteAdd(id: sessionDraftID)
+        sessionDraftID = UUID()
+        model.resetForNextNote()
         requestDismiss()
     }
 

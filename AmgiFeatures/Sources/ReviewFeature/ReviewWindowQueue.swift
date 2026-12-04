@@ -17,6 +17,10 @@ package final class ReviewWindowQueue {
         package let deckID: DeckID
         package let profile: ProfileContext
         package let pullCooling: Bool
+        /// Unique per request. The window is keyed on this, not the deck:
+        /// asking again for the deck whose review just finished must start a
+        /// fresh session, not keep showing the finished one.
+        package let token = UUID()
 
         package init(deckID: DeckID, profile: ProfileContext, pullCooling: Bool) {
             self.deckID = deckID
@@ -75,7 +79,7 @@ package struct ReviewWindowHost: View {
                     pullCooling: request.pullCooling,
                     onDismiss: { dismiss() }
                 )
-                .id(request.deckID.rawValue)
+                .id(request.token)
             } else {
                 VStack(spacing: AmgiSpacing.md) {
                     Image(systemName: "graduationcap")
