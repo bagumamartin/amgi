@@ -134,8 +134,9 @@ struct DeckDecisionPresentation: ViewModifier {
             let deck = target.deck.asDeckInfo
             switch pending.action {
             case .study:
-                if deck.counts.total > 0 { reviewDeck = deck }
-                else { editor = Editor(kind: .options, deck: deck, item: item, target: target) }
+                if deck.counts.total > 0 {
+                    if !ReviewPresenter.shared.present(deck.id) { reviewDeck = deck }
+                } else { editor = Editor(kind: .options, deck: deck, item: item, target: target) }
             case .pace: editor = Editor(kind: .options, deck: deck, item: item, target: target)
             case .addCards: editor = Editor(kind: .addCards, deck: deck, item: item, target: target)
             case .chooseCards: editor = Editor(kind: .suspendedCards, deck: deck, item: item, target: target)

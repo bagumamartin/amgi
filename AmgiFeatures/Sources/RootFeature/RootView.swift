@@ -522,6 +522,11 @@ public struct RootView: View {
             onRoute: handleAssistantRoute,
             onOpenNote: handleAssistantNote
         )
+        #if os(iOS)
+        // Deck screens start reviews here: their own covers were torn down
+        // (ending the session) whenever a resize rebuilt their layout.
+        .onAppear { ReviewPresenter.shared.host = { presentReview(deckId: $0) } }
+        #endif
         .fullScreenCover(item: $pendingReviewDeckId) { deckId in
             let profile = AccountStore.shared.selectedContext
             let deckEntity = DeckEntity(

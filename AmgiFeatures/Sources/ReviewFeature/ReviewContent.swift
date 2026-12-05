@@ -96,6 +96,16 @@ struct ReviewContent: View {
             }
             .frame(maxWidth: ReviewLayoutMetrics.contentMaxWidth)
             .frame(maxWidth: .infinity)
+            #if os(iOS)
+            // The keyboard is the assistant's, not the card's: the rating
+            // buttons stay where they are under it instead of riding up.
+            // Inside the stack, because NavigationStack hosts its content in
+            // its own controller, which does its own keyboard avoidance and
+            // ignores a modifier outside it. The assistant's prompt bar and
+            // panel wrap this view from outside and still clear the keys. A
+            // typed-answer card keeps the default so its field stays visible.
+            .ignoresSafeArea(session.requiresTypedAnswerInput ? [] : .keyboard, edges: .bottom)
+            #endif
             // Publishes the current card's note as the on-screen entity so
             // Siri / Apple Intelligence can act on what is on screen. Nil
             // (no annotation) while note titles are not exposed.
@@ -226,6 +236,11 @@ struct ReviewContent: View {
             ReviewSessionInspector(session: session)
                 .inspectorColumnWidth(min: 220, ideal: 270, max: 320)
         }
+        #if os(iOS)
+        // And the stack itself, so its frame isn't cut short above the keys
+        // by the containers around it (see the matching modifier inside).
+        .ignoresSafeArea(session.requiresTypedAnswerInput ? [] : .keyboard, edges: .bottom)
+        #endif
     }
 
     /// `ReviewCardArea` drives lookup from a tap on the card and knows nothing

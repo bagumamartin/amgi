@@ -367,10 +367,16 @@ struct DeckDetailView: View {
 }
 
 private extension DeckDetailView {
+    /// From the root's cover where there is one, so resizing the window
+    /// (which rebuilds this screen) can't end the review.
+    func presentReview(_ id: DeckID) {
+        if !ReviewPresenter.shared.present(id) { destination = .review(id) }
+    }
+
     func handle(_ action: DeckDetailScreen<EmptyView>.Action) {
         switch action {
         case .studyNow:
-            destination = .review(deck.id)
+            presentReview(deck.id)
         case .customStudy:
             destination = .sheet(.customStudy)
         case .addNote:
@@ -428,7 +434,17 @@ private extension DeckDetailView {
                     openSubdeck(session)
                 },
                 onStudySession: { session in
-                    destination = .review(session.id)
+                    // The root's cover can't present over this sheet: close
+                    // it first, then start once its dismissal has run.
+                    guard ReviewPresenter.shared.host != nil else {
+                        destination = .review(session.id)
+                        return
+                    }
+                    destination = nil
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(450))
+                        presentReview(session.id)
+                    }
                 }
             )
             .amgiSheetSize(.form)

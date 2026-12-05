@@ -63,7 +63,9 @@ struct AssistantComposer: View {
                 }
                 Spacer(minLength: 0)
                 #if os(iOS)
-                if focused.wrappedValue {
+                // iPad's keyboard has its own hide key; only the iPhone
+                // keyboard needs one here.
+                if focused.wrappedValue, UIDevice.current.userInterfaceIdiom == .phone {
                     Button { focused.wrappedValue = false } label: {
                         Image(systemName: "keyboard.chevron.compact.down")
                             .font(.system(size: 15, weight: .medium))
@@ -200,7 +202,16 @@ struct AssistantComposer: View {
 
     private var sendButton: some View {
         Button {
-            if engine.isBusy { engine.stop() } else { send() }
+            if engine.isBusy {
+                engine.stop()
+            } else {
+                send()
+                #if os(iOS)
+                // Tapping Send puts the keyboard away so the reply has the
+                // room. Return keeps focus, for typing on a hardware keyboard.
+                focused.wrappedValue = false
+                #endif
+            }
         } label: {
             Image(systemName: engine.isBusy ? "stop.fill" : "arrow.up")
                 .font(.system(size: 15, weight: .bold))
