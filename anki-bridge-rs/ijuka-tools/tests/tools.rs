@@ -714,3 +714,79 @@ fn nested_decks_resolve_by_full_path_or_unique_leaf() {
     let c = commit_ok(&mut s, "add_note", args, Tier::Write, &p.plan_token.unwrap());
     assert_eq!(c.structured["deck_name"], "Chem::Mid II");
 }
+
+#[test]
+fn add_media_data_plan_commit_bad_input_and_denial() {
+    let mut f = fixture();
+    let media_dir = f.dir.path().join("collection.media");
+    let mut s = f.store();
+    // "\x89PNG fake" → base64
+    let args = json!({"filename": "chart.png", "data_base64": "iVBORyBmYWtl"});
+    assert!(matches!(call_err(&mut s, "add_media_data", args.clone(), Tier::Read), ToolError::Denied { .. }));
+    assert_invalid_input(
+        &call_err(&mut s, "add_media_data", json!({"filename": "../x.png", "data_base64": "iVBORyBmYWtl"}), Tier::Write),
+        "filename",
+    );
+    assert_invalid_input(
+        &call_err(&mut s, "add_media_data", json!({"filename": "x.png", "data_base64": "%%%"}), Tier::Write),
+        "data_base64",
+    );
+    let p = plan(&mut s, "add_media_data", args.clone(), Tier::Write);
+    assert_eq!(p.structured["bytes"], 9);
+    let c = commit_ok(&mut s, "add_media_data", args, Tier::Write, &p.plan_token.unwrap());
+    assert_eq!(c.structured["filename"], "chart.png");
+    assert_eq!(std::fs::read(media_dir.join("chart.png")).unwrap(), b"\x89PNG fake");
+}
+
+#[test]
+fn view_media_by_note_and_by_name() {
+    let mut f = fixture();
+    let nid = f.add_basic_note("<img src=\"pic.png\">", "[sound:word.mp3] [sound:gone.mp3]");
+    std::fs::write(f.dir.path().join("collection.media/pic.png"), b"img").unwrap();
+    std::fs::write(f.dir.path().join("collection.media/word.mp3"), b"snd").unwrap();
+    let mut s = f.store();
+    let r = call_ok(&mut s, "view_media", json!({"note_id": nid}), Tier::Read);
+    let files = r.structured["files"].as_array().unwrap();
+    assert_eq!(files.len(), 3);
+    assert_eq!(files[0]["filename"], "pic.png");
+    assert_eq!(files[0]["kind"], "image");
+    assert_eq!(files[0]["data_base64"], "aW1n");
+    assert_eq!(files[1]["mime_type"], "audio/mpeg");
+    assert!(files[2]["skipped"].as_str().unwrap().contains("missing"));
+    let r = call_ok(&mut s, "view_media", json!({"filenames": ["pic.png"]}), Tier::Read);
+    assert_eq!(r.structured["files"].as_array().unwrap().len(), 1);
+    assert_invalid_input(&call_err(&mut s, "view_media", json!({}), Tier::Read), "args");
+    assert_invalid_input(
+        &call_err(&mut s, "view_media", json!({"filenames": ["../../collection.anki2"]}), Tier::Read),
+        "filenames",
+    );
+}
+
+#[test]
+fn trash_media_refuses_used_files_and_trashes_unused() {
+    let mut f = fixture();
+    f.add_basic_note("<img src=\"used.png\">", "b");
+    std::fs::write(f.dir.path().join("collection.media/used.png"), b"u").unwrap();
+    std::fs::write(f.dir.path().join("collection.media/old.png"), b"o").unwrap();
+    let mut s = f.store();
+    let args = json!({"filenames": ["old.png"], "confirm": true});
+    assert!(matches!(call_err(&mut s, "trash_media", args.clone(), Tier::Write), ToolError::Denied { .. }));
+    assert_invalid_input(
+        &call_err(&mut s, "trash_media", json!({"filenames": ["old.png"], "confirm": false}), Tier::Full),
+        "confirm",
+    );
+    assert_invalid_input(
+        &call_err(&mut s, "trash_media", json!({"filenames": ["used.png"], "confirm": true}), Tier::Full),
+        "filenames",
+    );
+    assert_eq!(
+        call_err(&mut s, "trash_media", json!({"filenames": ["nope.png"], "confirm": true}), Tier::Full),
+        ToolError::NotFound
+    );
+    let p = plan(&mut s, "trash_media", args.clone(), Tier::Full);
+    assert!(p.text.contains("media trash"));
+    let c = commit_ok(&mut s, "trash_media", args, Tier::Full, &p.plan_token.unwrap());
+    assert_eq!(c.structured["trashed"], json!(["old.png"]));
+    assert!(!f.dir.path().join("collection.media/old.png").exists());
+    assert!(f.dir.path().join("collection.media/used.png").exists());
+}

@@ -12,7 +12,7 @@ use anki::decks::{Deck, DeckId, NativeDeckName};
 use anki::notes::{Note, NoteId};
 use anki::notetype::{NotetypeId, NotetypeKind};
 use anki::search::SortMode;
-use anki::services::{CollectionService, ConfigService, StatsService};
+use anki::services::{CollectionService, ConfigService, MediaService, StatsService};
 use anki::template::RenderedNode;
 use anki::timestamp::TimestampSecs;
 use anki_proto::decks::DeckTreeNode;
@@ -286,6 +286,22 @@ impl ColStore for CollectionStore<'_> {
         })
     }
 
+    fn media_refs(&mut self, html: &str) -> Result<Vec<String>, ToolError> {
+        self.col
+            .extract_media_files(generic::String { val: html.to_string() })
+            .map(|l| l.vals)
+            .map_err(|e| self.map_err(e))
+    }
+
+    fn read_media(&mut self, filename: &str) -> Result<Option<Vec<u8>>, ToolError> {
+        let path = self
+            .col
+            .get_absolute_media_path(generic::String { val: filename.to_string() })
+            .map_err(|e| self.map_err(e))?
+            .val;
+        crate::store_backend::read_optional(std::path::Path::new(&path))
+    }
+
     fn status(&mut self) -> Result<StatusData, ToolError> {
         Ok(StatusData {
             open: true,
@@ -389,6 +405,14 @@ impl ColStore for CollectionStore<'_> {
             .map_err(|e| self.map_err(e))?
             .add_file(desired_name, data)
             .map(|name| name.into_owned())
+            .map_err(|e| self.map_err(e))
+    }
+
+    fn trash_media(&mut self, filenames: &[String]) -> Result<(), ToolError> {
+        self.col
+            .trash_media_files(anki_proto::media::TrashMediaFilesRequest {
+                fnames: filenames.to_vec(),
+            })
             .map_err(|e| self.map_err(e))
     }
 

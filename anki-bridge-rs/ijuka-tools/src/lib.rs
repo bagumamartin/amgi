@@ -9,7 +9,7 @@
 //!   server).
 //! * [`store_backend`] — `Backend` (run_service_method) backend, used by the
 //!   FFI tools service so tools run on the app's live collection.
-//! * [`tools`] — the 28 ported MCP tools.
+//! * [`tools`] — the 31 MCP tools.
 //! * [`guidance`] — the `ijuka` / `ijuka_guide` texts.
 //!
 //! The FFI surface lives in `anki-bridge-rs` (service id 201 on

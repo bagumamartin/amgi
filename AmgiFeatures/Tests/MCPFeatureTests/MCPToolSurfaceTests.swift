@@ -178,3 +178,30 @@ struct MCPToolCallTests {
         )])
     }
 }
+
+// MARK: - view_media
+
+@Suite("MCP tool surface: view_media")
+struct MCPViewMediaTests {
+    @Test("files become image, audio and resource blocks; base64 leaves structuredContent")
+    func mediaBlocks() throws {
+        let file: (String, String) -> ToolJSON = { name, mime in
+            ["filename": .string(name), "kind": .string("x"), "mime_type": .string(mime), "data_base64": .string("aGk=")]
+        }
+        let response = AgentToolCallResponse(
+            status: .ok, tool: "view_media",
+            structured: ["files": .array([
+                file("a.png", "image/png"), file("b.mp3", "audio/mpeg"), file("c.pdf", "application/pdf"),
+                ["filename": .string("gone.png"), "kind": .string("image"), "mime_type": .string("image/png"), "skipped": .string("missing")],
+            ])],
+            text: "4 files"
+        )
+        let result = try MCPToolSurface.successResult(response)
+        #expect(result.content.count == 4)
+        if case .image(let data, let mime, _, _) = result.content[1] { #expect(data == "aGk=" && mime == "image/png") } else { Issue.record("no image block") }
+        if case .audio(_, let mime, _, _) = result.content[2] { #expect(mime == "audio/mpeg") } else { Issue.record("no audio block") }
+        if case .resource(let resource, _, _) = result.content[3] { #expect(resource.mimeType == "application/pdf" && resource.blob == "aGk=") } else { Issue.record("no resource block") }
+        let structured = try JSONEncoder().encode(try #require(result.structuredContent))
+        #expect(!String(decoding: structured, as: UTF8.self).contains("aGk="))
+    }
+}

@@ -160,6 +160,9 @@ fn store_backend_service_method_constants_match_upstream_proto_indices() {
         (sb::STATS, sb::M_GRAPHS, "BackendStatsService", "Graphs"),
         (sb::MEDIA, sb::M_CHECK_MEDIA, "BackendMediaService", "CheckMedia"),
         (sb::MEDIA, sb::M_ADD_MEDIA_FILE, "BackendMediaService", "AddMediaFile"),
+        (sb::MEDIA, sb::M_TRASH_MEDIA_FILES, "BackendMediaService", "TrashMediaFiles"),
+        (sb::MEDIA, sb::M_EXTRACT_MEDIA_FILES, "BackendMediaService", "ExtractMediaFiles"),
+        (sb::MEDIA, sb::M_GET_ABSOLUTE_MEDIA_PATH, "BackendMediaService", "GetAbsoluteMediaPath"),
         (sb::TAGS, sb::M_ADD_NOTE_TAGS, "BackendTagsService", "AddNoteTags"),
         (sb::TAGS, sb::M_REMOVE_NOTE_TAGS, "BackendTagsService", "RemoveNoteTags"),
     ];

@@ -83,16 +83,51 @@ package enum MCPToolSurface {
     }
 
     /// A successful call: structuredContent plus a short text rendering.
+    /// `view_media` also carries its files as content the client can
+    /// perceive (image/audio blocks, other kinds as embedded resources),
+    /// and drops the base64 from structuredContent so it isn't sent twice.
     package static func successResult(_ response: AgentToolCallResponse) throws -> MCP.CallTool.Result {
-        let structured = try? MCP.Value(response.structured)
+        var structured = response.structured
+        var media: [MCP.Tool.Content] = []
+        if response.tool == viewMediaTool, let files = response.structured["files"]?.array {
+            media = files.compactMap(mediaContent)
+            structured = .object(["files": .array(files.map(withoutData))])
+        }
         return try MCP.CallTool.Result(
             content: [.text(
                 text: response.text.isEmpty ? response.status.rawValue : response.text,
                 annotations: nil,
                 _meta: nil
-            )],
-            structuredContent: structured
+            )] + media,
+            structuredContent: try? MCP.Value(structured)
         )
+    }
+
+    package static let viewMediaTool = "view_media"
+
+    /// Image types every MCP client renders; audio types clients take.
+    private static let imageTypes: Set<String> = ["image/png", "image/jpeg", "image/gif", "image/webp"]
+    private static let audioTypes: Set<String> = ["audio/wav", "audio/mpeg"]
+
+    static func mediaContent(_ file: ToolJSON) -> MCP.Tool.Content? {
+        guard let base64 = file["data_base64"]?.string,
+              let name = file["filename"]?.string,
+              let mime = file["mime_type"]?.string else { return nil }
+        if imageTypes.contains(mime) {
+            return .image(data: base64, mimeType: mime, annotations: nil, _meta: nil)
+        }
+        if audioTypes.contains(mime) {
+            return .audio(data: base64, mimeType: mime, annotations: nil, _meta: nil)
+        }
+        guard let data = Data(base64Encoded: base64) else { return nil }
+        let uri = "ijuka-media:///" + (name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name)
+        return .resource(resource: .binary(data, uri: uri, mimeType: mime))
+    }
+
+    private static func withoutData(_ file: ToolJSON) -> ToolJSON {
+        guard var object = file.object else { return file }
+        object["data_base64"] = nil
+        return .object(object)
     }
 
     /// A failed call: `isError: true` with the typed error's message.

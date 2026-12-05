@@ -18,7 +18,7 @@ struct AgentToolsServiceDecodeTests {
     @Test("fixture manifest decodes into typed entries")
     func manifestDecoding() {
         let manifest = fixtureManifest
-        #expect(manifest.tools.count == 28)
+        #expect(manifest.tools.count == 31)
         for entry in manifest.tools {
             #expect(!entry.name.isEmpty)
             #expect(!entry.description.isEmpty)
@@ -161,7 +161,7 @@ struct AgentToolsServiceLiveTests {
         try await withBackend { _ in
             @Dependency(\.agentToolsService) var tools
             let manifest = try await backendOffload { try tools.listManifest() }
-            #expect(manifest.tools.count == 28)
+            #expect(manifest.tools.count == 31)
             #expect(manifest.entry(named: "deck_tree")?.effect == .read)
             #expect(manifest.entry(named: "delete_notes")?.tier == .full)
         }

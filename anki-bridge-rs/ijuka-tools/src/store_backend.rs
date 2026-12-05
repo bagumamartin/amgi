@@ -74,6 +74,9 @@ pub(crate) const M_GRAPHS: u32 = 2;
 
 pub(crate) const M_CHECK_MEDIA: u32 = 1;
 pub(crate) const M_ADD_MEDIA_FILE: u32 = 2;
+pub(crate) const M_TRASH_MEDIA_FILES: u32 = 4;
+pub(crate) const M_EXTRACT_MEDIA_FILES: u32 = 8;
+pub(crate) const M_GET_ABSOLUTE_MEDIA_PATH: u32 = 9;
 
 pub(crate) const M_ADD_NOTE_TAGS: u32 = 7;
 pub(crate) const M_REMOVE_NOTE_TAGS: u32 = 8;
@@ -101,6 +104,17 @@ fn rpc<Req: Message, Resp: Message + Default>(
         code: "proto_error".into(),
         message: e.to_string(),
     })
+}
+
+pub(crate) fn read_optional(path: &std::path::Path) -> Result<Option<Vec<u8>>, ToolError> {
+    match std::fs::read(path) {
+        Ok(data) => Ok(Some(data)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(ToolError::Engine {
+            code: "io_error".into(),
+            message: format!("cannot read media file: {e}"),
+        }),
+    }
 }
 
 fn note_to_data(n: &notes::Note) -> NoteData {
@@ -396,6 +410,27 @@ impl ColStore for BackendStore<'_> {
         })
     }
 
+    fn media_refs(&mut self, html: &str) -> Result<Vec<String>, ToolError> {
+        rpc::<_, generic::StringList>(
+            self.backend,
+            MEDIA,
+            M_EXTRACT_MEDIA_FILES,
+            &generic::String { val: html.to_string() },
+        )
+        .map(|l| l.vals)
+    }
+
+    fn read_media(&mut self, filename: &str) -> Result<Option<Vec<u8>>, ToolError> {
+        let path = rpc::<_, generic::String>(
+            self.backend,
+            MEDIA,
+            M_GET_ABSOLUTE_MEDIA_PATH,
+            &generic::String { val: filename.to_string() },
+        )?
+        .val;
+        read_optional(std::path::Path::new(&path))
+    }
+
     fn status(&mut self) -> Result<StatusData, ToolError> {
         // Probe with a cheap collection op: if the backend has no open
         // collection the RPC fails with CollectionNotOpen.
@@ -568,6 +603,18 @@ impl ColStore for BackendStore<'_> {
             },
         )
         .map(|s| s.val)
+    }
+
+    fn trash_media(&mut self, filenames: &[String]) -> Result<(), ToolError> {
+        rpc::<_, generic::Empty>(
+            self.backend,
+            MEDIA,
+            M_TRASH_MEDIA_FILES,
+            &media::TrashMediaFilesRequest {
+                fnames: filenames.to_vec(),
+            },
+        )
+        .map(|_| ())
     }
 
     fn undo_status(&mut self) -> Result<Option<String>, ToolError> {

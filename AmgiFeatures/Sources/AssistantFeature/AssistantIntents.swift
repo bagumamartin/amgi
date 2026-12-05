@@ -484,9 +484,38 @@ final class AssistantToolbox {
     /// so the model can see or hear them. Text tools only ever return the
     /// `<img src>` / `[sound:…]` filename. Kinds the model doesn't take are
     /// reported, not sent.
-    func viewCardMedia(noteID: Int64?) async -> AssistantToolOutcome {
+    func viewCardMedia(noteID: Int64?, filenames: [String] = []) async -> AssistantToolOutcome {
         let tool = "viewCardMedia"
         let icon = "photo.on.rectangle"
+        if !filenames.isEmpty {
+            var references: [(source: String, kind: AssistantAttachment.Kind)] = []
+            var skipped: [String] = []
+            for name in filenames {
+                if let kind = AssistantCardMedia.kind(ofFilename: name) {
+                    references.append((name, kind))
+                } else {
+                    skipped.append("\(name): not an image, audio file or PDF.")
+                }
+            }
+            let accepts: [AssistantAttachment.Kind: Bool] = [.image: takesImages, .pdf: takesPDFs, .audio: takesAudio]
+            let (files, notes) = await Self.loadMedia(references, root: mediaRoot(), accepts: accepts)
+            let left = skipped + notes
+            var text = files.isEmpty
+                ? "None of those files could be attached."
+                : "Attached right after these tool results: " + files.map { "\($0.kind.rawValue) \($0.name)" }.joined(separator: ", ") + "."
+            if !left.isEmpty { text += " " + left.joined(separator: " ") }
+            return .init(
+                kind: files.isEmpty ? .failed : .ok, tool: tool,
+                text: text,
+                structured: [
+                    "attached": .array(files.map { ["name": .string($0.name), "kind": .string($0.kind.rawValue)] }),
+                    "not_attached": .array(left.map { .string($0) }),
+                ],
+                error: files.isEmpty ? .unavailable : nil,
+                icon: icon,
+                images: files
+            )
+        }
         guard let id = noteID ?? self.noteID else {
             return .init(kind: .failed, tool: tool, error: .invalidInput(field: "note_id", reason: "Give the id of the note whose media to view."), icon: icon)
         }

@@ -1643,6 +1643,195 @@
       "tier": "write"
     },
     {
+      "description": "Stores a media file sent as base64 bytes (use this from agents whose files Ijuka cannot read by path). Returns the canonical filename to reference in note fields (<img src=\"…\"> / [sound:…]). At most 20 MB per file.",
+      "effect": "write",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "data_base64": {
+            "description": "The file's bytes, base64-encoded (standard alphabet). At most 20 MB decoded.",
+            "type": "string"
+          },
+          "filename": {
+            "description": "Filename to store under, e.g. \"diagram.png\". A bare name, no folders. If a different file already has this name, the stored name gets a suffix: always reference the returned `filename`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data_base64",
+          "filename"
+        ],
+        "title": "AddMediaDataIn",
+        "type": "object"
+      },
+      "name": "add_media_data",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "bytes": {
+            "format": "uint64",
+            "minimum": 0.0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "filename": {
+            "description": "Canonical filename to reference in note fields.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "title": "AddMediaFileOut",
+        "type": "object"
+      },
+      "portable": true,
+      "tier": "write"
+    },
+    {
+      "description": "Moves unused media files to the media trash (recoverable from Check Media until the trash is emptied). Refuses any file a note still references: remove the reference with update_note_fields first. Destructive; requires confirm=true and the full tier.",
+      "effect": "destructive",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "description": "Must be true.",
+            "type": "boolean"
+          },
+          "filenames": {
+            "description": "Media filenames to move to the media trash. Each must be unused: remove its references from note fields first (update_note_fields).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "confirm",
+          "filenames"
+        ],
+        "title": "TrashMediaIn",
+        "type": "object"
+      },
+      "name": "trash_media",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "trashed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "trashed"
+        ],
+        "title": "TrashMediaOut",
+        "type": "object"
+      },
+      "portable": true,
+      "tier": "full"
+    },
+    {
+      "description": "Returns media files' bytes so you can look at or listen to them: every file a note references (note_id), or the files you name (filenames). Images, audio and PDFs come back as content you can perceive; other kinds as base64. Up to 20 MB per file and 30 MB per call.",
+      "effect": "read",
+      "input_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false,
+        "properties": {
+          "filenames": {
+            "description": "Or name the files directly (bare media filenames).",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "note_id": {
+            "description": "Return every media file the note's fields reference.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "title": "ViewMediaIn",
+        "type": "object"
+      },
+      "name": "view_media",
+      "output_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "definitions": {
+          "MediaFileOut": {
+            "properties": {
+              "bytes": {
+                "description": "Size on disk; absent when the file is missing.",
+                "format": "uint64",
+                "minimum": 0.0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "data_base64": {
+                "description": "The file's bytes, base64-encoded; absent when skipped.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "filename": {
+                "type": "string"
+              },
+              "kind": {
+                "description": "\"image\", \"audio\", \"video\", \"pdf\" or \"other\".",
+                "type": "string"
+              },
+              "mime_type": {
+                "type": "string"
+              },
+              "skipped": {
+                "description": "Why the data was left out (missing, too large, over the call budget).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "filename",
+              "kind",
+              "mime_type"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/definitions/MediaFileOut"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "ViewMediaOut",
+        "type": "object"
+      },
+      "portable": false,
+      "tier": "read"
+    },
+    {
       "description": "Runs the media integrity check; reports missing/unused files.",
       "effect": "read",
       "input_schema": {

@@ -51,3 +51,14 @@ struct CardMediaToolTests {
         #expect(ModelCapabilities.rejectedInput(status: 400, message: "does not support audio", sent: [.tools]) == nil)
     }
 }
+
+@Suite("viewCardMedia by filename")
+struct CardMediaFilenameTests {
+    @Test("bare filenames map to the kinds a model can take")
+    func kinds() {
+        #expect(AssistantCardMedia.kind(ofFilename: "chart.PNG") == .image)
+        #expect(AssistantCardMedia.kind(ofFilename: "word.mp3") == .audio)
+        #expect(AssistantCardMedia.kind(ofFilename: "notes.pdf") == .pdf)
+        #expect(AssistantCardMedia.kind(ofFilename: "clip.mp4") == nil)
+    }
+}

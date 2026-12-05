@@ -118,6 +118,12 @@ final class CardThumbnailRenderer: NSObject {
             styleMask: .borderless, backing: .buffered, defer: false
         )
         window.isReleasedWhenClosed = false
+        // Off-screen is not hidden: Mission Control and Exposé still list
+        // the window as a blank "Ijuka" tile. Keep it out of every window
+        // list and away from clicks.
+        window.collectionBehavior = [.transient, .ignoresCycle, .stationary]
+        window.isExcludedFromWindowsMenu = true
+        window.ignoresMouseEvents = true
         window.orderBack(nil)
         host = window
         return window

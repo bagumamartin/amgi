@@ -1467,6 +1467,7 @@ dependencies = [
  "anki",
  "anki_proto",
  "anki_proto_gen",
+ "base64",
  "prost",
  "prost-reflect",
  "schemars",

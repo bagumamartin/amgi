@@ -18,10 +18,10 @@ fn manifest_matches_checked_in_snapshot() {
         "manifest.json drifted from the tool registry; run with IJUKA_UPDATE_MANIFEST=1 to regenerate"
     );
 
-    // sanity: 28 tools, each with the required manifest fields
+    // sanity: 31 tools, each with the required manifest fields
     let v: serde_json::Value = serde_json::from_slice(&manifest).unwrap();
     let tools = v["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 28);
+    assert_eq!(tools.len(), 31);
     for t in tools {
         for key in ["name", "description", "input_schema", "output_schema", "effect", "portable", "tier"] {
             assert!(t.get(key).is_some(), "tool {} missing {key}", t["name"]);

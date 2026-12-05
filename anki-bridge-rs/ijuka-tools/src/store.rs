@@ -133,7 +133,7 @@ pub struct StatusData {
     pub collection_path: Option<String>,
 }
 
-/// Everything the 28 tools need from the collection. One method per engine
+/// Everything the tools need from the collection. One method per engine
 /// operation, so each backend of this trait is mechanical.
 pub trait ColStore {
     // -- search & reads --
@@ -151,6 +151,11 @@ pub trait ColStore {
     fn graphs(&mut self, search: &str, days: u32) -> Result<GraphsData, ToolError>;
     fn get_config_json(&mut self, key: &str) -> Result<Option<serde_json::Value>, ToolError>;
     fn check_media(&mut self) -> Result<MediaCheckData, ToolError>;
+    /// Media filenames referenced by a field's HTML (`<img src>`, `[sound:]`, …).
+    fn media_refs(&mut self, html: &str) -> Result<Vec<String>, ToolError>;
+    /// Bytes of one file in the media folder; `None` when it is absent.
+    /// Callers pass bare filenames only (see `tools::config_media`).
+    fn read_media(&mut self, filename: &str) -> Result<Option<Vec<u8>>, ToolError>;
     fn status(&mut self) -> Result<StatusData, ToolError>;
 
     // -- writes --
@@ -168,6 +173,8 @@ pub trait ColStore {
     fn set_config_json(&mut self, key: &str, value: &serde_json::Value) -> Result<(), ToolError>;
     /// Stores media bytes; returns the canonical filename.
     fn add_media(&mut self, desired_name: &str, data: &[u8]) -> Result<String, ToolError>;
+    /// Moves files to the media trash (recoverable via Check Media).
+    fn trash_media(&mut self, filenames: &[String]) -> Result<(), ToolError>;
     fn undo_status(&mut self) -> Result<Option<String>, ToolError>;
     fn undo(&mut self) -> Result<String, ToolError>;
 

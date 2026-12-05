@@ -1,4 +1,4 @@
-//! The 28 tools, in registry order (grouped like the Swift catalog).
+//! The 31 tools, in registry order (grouped like the Swift catalog).
 
 pub mod common;
 pub mod config_media;

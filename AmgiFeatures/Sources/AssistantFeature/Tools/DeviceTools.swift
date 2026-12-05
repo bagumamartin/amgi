@@ -79,11 +79,12 @@ enum DeviceTools {
     private static func viewCardMedia(_ toolbox: AssistantToolbox) -> AssistantToolSpec {
         AssistantToolSpec(
             name: "viewCardMedia",
-            description: "See or hear the media in a note's fields: images, audio and PDFs. Fields only show media by filename ([Image: name], <img src=...>, [sound:name]); call this with the note id to receive the files themselves before describing, explaining or editing that card. Never say a file is missing without calling this first.",
+            description: "See or hear the media in a note's fields: images, audio and PDFs. Fields only show media by filename ([Image: name], <img src=...>, [sound:name]); call this with the note id to receive the files themselves before describing, explaining or editing that card, or with filenames to check specific media files (for example one just stored with add_media_data). Never say a file is missing without calling this first.",
             inputSchema: [
                 "type": "object",
                 "properties": [
                     "note_id": ["type": "integer", "description": "The note whose media to load. Omit for the attached card."],
+                    "filenames": ["type": "array", "items": ["type": "string"], "description": "Media filenames to load instead of a note's media."],
                 ],
                 "additionalProperties": false,
             ],
@@ -92,7 +93,8 @@ enum DeviceTools {
         ) { args in
             let raw = args["note_id"]
             let id = raw?.number.map { Int64($0) } ?? raw?.string.flatMap { Int64($0) }
-            return await toolbox.viewCardMedia(noteID: id)
+            let names = args["filenames"]?.array?.compactMap(\.string) ?? []
+            return await toolbox.viewCardMedia(noteID: id, filenames: names)
         }
     }
 

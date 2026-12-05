@@ -70,6 +70,17 @@ struct AssistantCardMedia: Equatable, Sendable {
         return found.filter { seen.insert($0.0).inserted }
     }
 
+    /// The kind a bare media filename is sent as, by extension; nil for a
+    /// kind no model takes (video, documents, unknown).
+    static func kind(ofFilename name: String) -> AssistantAttachment.Kind? {
+        switch (name as NSString).pathExtension.lowercased() {
+        case "png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "tif", "tiff", "heic", "avif": .image
+        case "mp3", "wav", "m4a", "aac", "ogg", "oga", "opus", "flac", "caf", "aiff", "aif": .audio
+        case "pdf": .pdf
+        default: nil
+        }
+    }
+
     /// The local file a field's media reference names, if it is collection
     /// media (never a remote URL or a path outside the media folder).
     static func localFile(_ source: String, mediaRoot: URL?) -> URL? {

@@ -57,6 +57,9 @@ final class AssistantToolRegistry {
     var specs: [AssistantToolSpec] {
         let fromManifest: [AssistantToolSpec] = (manifest?.tools ?? [])
             .filter { $0.tier <= tier }
+            // view_media returns files as base64 JSON, which a chat model
+            // reads as text; viewCardMedia hands them over as real media.
+            .filter { $0.name != Self.viewMediaTool }
             .map { entry in
                 AssistantToolSpec(
                     name: entry.name,
@@ -135,6 +138,8 @@ final class AssistantToolRegistry {
 
     /// A manifest tool's spec, reconstructed for running (the specs list
     /// carries the entry only through its closure, so look it up again).
+    static let viewMediaTool = "view_media"
+
     private func runManifestTool(_ spec: AssistantToolSpec, args: ToolJSON) async -> AssistantToolOutcome {
         guard let entry = manifest?.entry(named: spec.name) else {
             return .init(kind: .failed, tool: spec.name, error: .invalidInput(field: "tool", reason: "unknown tool \(spec.name)"))

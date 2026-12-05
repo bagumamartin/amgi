@@ -35,7 +35,7 @@ struct ManifestCloudAdapterTests {
     func cloudToolsFromManifest() throws {
         let specs = try manifestSpecs()
         let tools = specs.map(ManifestAdapters.cloudTool)
-        #expect(tools.count == 28)
+        #expect(tools.count == 31)
         for (tool, spec) in zip(tools, specs) {
             #expect(tool.name == spec.name)
             #expect(tool.description == spec.description)
