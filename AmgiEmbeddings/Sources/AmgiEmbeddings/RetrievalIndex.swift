@@ -31,11 +31,16 @@ public struct RetrievalHit: Sendable, Identifiable {
     /// candidate. `score` is rank fusion and always has a "best" hit even
     /// when nothing is close; this is the absolute signal for that.
     public let semanticStrength: Float?
+    /// Rank among keyword (FTS) matches, 0 = best; nil when the segment's
+    /// words did not match the query. A keyword match is evidence on its
+    /// own — the semantic gate must not drop it.
+    public let lexicalRank: Int?
 
-    public init(segment: RetrievalSegment, score: Float, semanticStrength: Float? = nil) {
+    public init(segment: RetrievalSegment, score: Float, semanticStrength: Float? = nil, lexicalRank: Int? = nil) {
         self.segment = segment
         self.score = score
         self.semanticStrength = semanticStrength
+        self.lexicalRank = lexicalRank
     }
 }
 
@@ -298,7 +303,8 @@ public actor RetrievalIndex {
             let hit = RetrievalHit(
                 segment: segment,
                 score: lexical + semantic + exact,
-                semanticStrength: semanticStrengths[segment.id]
+                semanticStrength: semanticStrengths[segment.id],
+                lexicalRank: lexicalRanks[segment.id]
             )
             let key = groupBySource ? segment.sourceID : segment.id
             if best[key].map({ $0.score < hit.score }) ?? true { best[key] = hit }
@@ -310,11 +316,14 @@ public actor RetrievalIndex {
     /// one vector per note for duplicate checks and neighbours. Nil when the
     /// source has no embedded segment, or its recorded fingerprint differs
     /// from `fingerprint` (when given).
-    public func pooledVector(source: String, fingerprint: String? = nil) throws -> [Float]? {
+    /// `fingerprint` must match the recorded one exactly; `fingerprintPrefix`
+    /// only its start (for fingerprints that carry a derived suffix).
+    public func pooledVector(source: String, fingerprint: String? = nil, fingerprintPrefix: String? = nil) throws -> [Float]? {
         try ready()
-        if let fingerprint {
+        if fingerprint != nil || fingerprintPrefix != nil {
             let recorded = try database.strings("SELECT fingerprint FROM sources WHERE source = ?", [.text(source)], column: 0).first
-            guard recorded == fingerprint else { return nil }
+            if let fingerprint, recorded != fingerprint { return nil }
+            if let fingerprintPrefix, recorded?.hasPrefix(fingerprintPrefix) != true { return nil }
         }
         let rows = try database.rows("SELECT payload, vector FROM segments WHERE source = ? AND vector IS NOT NULL", [.text(source)])
         var pooled = [Float](repeating: 0, count: TextEmbedder.dimensionValue)
@@ -388,6 +397,14 @@ public actor RetrievalIndex {
     private static func modality(in payload: Data) -> RetrievalSegment.Modality? {
         struct Probe: Decodable { let modality: RetrievalSegment.Modality }
         return (try? JSONDecoder().decode(Probe.self, from: payload))?.modality
+    }
+
+    /// Stored text of the given segments, keyed by segment id (absent ids
+    /// are skipped). Notes read their images' recognized text through this.
+    public func segmentTexts(_ ids: [String]) throws -> [String: String] {
+        try ready()
+        guard !ids.isEmpty else { return [:] }
+        return Dictionary(try load(ids).map { ($0.id, $0.text) }, uniquingKeysWith: { first, _ in first })
     }
 
     private func load(_ ids: [String]) throws -> [RetrievalSegment] {

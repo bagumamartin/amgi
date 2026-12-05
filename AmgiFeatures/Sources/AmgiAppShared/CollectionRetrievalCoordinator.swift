@@ -111,7 +111,7 @@ package final class CollectionRetrievalCoordinator {
     /// exact mtime, so Browse's duplicate check needn't embed it again.
     package func indexedNoteVector(_ id: Int64, mod: Int64) async -> [Float]? {
         guard let index = try? resolve() else { return nil }
-        return try? await index.pooledVector(source: Self.noteSource(id), fingerprint: Self.noteFingerprint(mod: mod))
+        return try? await index.pooledVector(source: Self.noteSource(id), fingerprintPrefix: Self.noteFingerprintStem(mod: mod))
     }
 
     // MARK: Scanning
@@ -120,7 +120,15 @@ package final class CollectionRetrievalCoordinator {
     private static var mediaTag: String {
         textTag + (ModelAssetManager.isInstalled(.vision) ? "v1" : "v0") + (ModelAssetManager.isInstalled(.audio) ? "a1" : "a0")
     }
-    private static func noteFingerprint(mod: Int64) -> String { "\(mod)|\(textTag)" }
+    /// `i1`: the note's text includes its images' recognized text. Bumping
+    /// it re-indexes every note once.
+    /// The note's mtime plus the text read from the images it shows, so a
+    /// note re-indexes when an image's text arrives (or changes) after it.
+    private static func noteFingerprint(mod: Int64, imageTexts: [String]) -> String {
+        let stem = noteFingerprintStem(mod: mod)
+        return imageTexts.isEmpty ? stem : stem + "|" + hash(imageTexts.joined(separator: "\u{1f}")).prefix(16)
+    }
+    private static func noteFingerprintStem(mod: Int64) -> String { "\(mod)|\(textTag)|i1" }
 
     private func read<T>(_ context: ProfileContext, _ body: () async throws -> T) async throws -> T {
         try Task.checkCancellation()
@@ -148,8 +156,10 @@ package final class CollectionRetrievalCoordinator {
         try? FileManager.default.removeItem(at: cache)
         let worker = MediaIndexer(index: index, cache: cache)
         do {
-            try await scanNotes(index: index, worker: worker, context: context)
+            // Media first: a note's indexed text carries the recognized text
+            // of the images it shows, read back from the media pass.
             try await scanMedia(index: index, worker: worker, context: context)
+            try await scanNotes(index: index, worker: worker, context: context)
             try await scanBooks(index: index, worker: worker, context: context)
             failures += await worker.failures
         } catch is CancellationError { }
@@ -171,7 +181,17 @@ package final class CollectionRetrievalCoordinator {
             // skipped without fetching anything else.
             let query = "nid:" + chunk.map { String($0.rawValue) }.joined(separator: ",")
             let records = try await read(context) { try await notes.searchAll(query, nil) }
-            let changed = records.filter { known[Self.noteSource($0.id.rawValue)] != Self.noteFingerprint(mod: $0.mod) }
+            // Text the media pass recognized in each image these notes show.
+            let imageSegments = records.flatMap { Self.imageSegmentIDs(in: $0.flds) }
+            let imageTexts = try await index.segmentTexts(Array(Set(imageSegments)))
+                .filter { !$0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            let shownTexts = Dictionary(records.map { record in
+                (record.id, Self.imageSegmentIDs(in: record.flds).compactMap { imageTexts[$0] })
+            }, uniquingKeysWith: { first, _ in first })
+            let fingerprint = { (record: NoteRecord) in
+                Self.noteFingerprint(mod: record.mod, imageTexts: shownTexts[record.id] ?? [])
+            }
+            let changed = records.filter { known[Self.noteSource($0.id.rawValue)] != fingerprint($0) }
             guard !changed.isEmpty else { continue }
             found(changed.count)
             if deckNames == nil {
@@ -184,7 +204,7 @@ package final class CollectionRetrievalCoordinator {
                 let noteCards = try await read(context) { try await cards.fetchByNote(record.id) }
                 let names = Set(noteCards.compactMap { deckNames?[$0.did] }).sorted().joined(separator: ", ")
                 let source = Self.noteSource(record.id.rawValue)
-                let noteItems = await Self.noteItems(record, decks: names, source: source)
+                let noteItems = await Self.noteItems(record, decks: names, source: source, imageTexts: shownTexts[record.id] ?? [])
                 kept[source] = Set(noteItems.map(\.id))
                 items += noteItems
             }
@@ -193,7 +213,7 @@ package final class CollectionRetrievalCoordinator {
             for record in changed {
                 let source = Self.noteSource(record.id.rawValue)
                 try await index.pruneSource(source, keeping: kept[source] ?? [])
-                if !failed.contains(source) { recorded[source] = Self.noteFingerprint(mod: record.mod) }
+                if !failed.contains(source) { recorded[source] = fingerprint(record) }
             }
             try await index.recordSources(recorded)
             completed += changed.count
@@ -203,13 +223,42 @@ package final class CollectionRetrievalCoordinator {
 
     /// Off the main actor: HTML stripping and hashing a few thousand notes
     /// is real work.
-    @concurrent nonisolated private static func noteItems(_ note: NoteRecord, decks: String, source: String) async -> [MediaIndexer.TextItem] {
-        let text = CardText.plainText(note.flds.replacingOccurrences(of: "\u{1f}", with: "\n")) + "\nTags: \(note.tags)\nDecks: \(decks)"
+    @concurrent nonisolated private static func noteItems(_ note: NoteRecord, decks: String, source: String, imageTexts: [String] = []) async -> [MediaIndexer.TextItem] {
+        var text = CardText.plainText(note.flds.replacingOccurrences(of: "\u{1f}", with: "\n"))
+        // Words that exist only inside a picture (a table, a diagram, a
+        // screenshot) are part of what the card says.
+        let pictured = imageTexts
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .map { String($0.prefix(4000)) }
+        if !pictured.isEmpty { text += "\nIn the image: " + pictured.joined(separator: "\n") }
+        text += "\nTags: \(note.tags)\nDecks: \(decks)"
         let hash = Self.hash(text)
         let title = String(CardText.plainText(note.sfld).prefix(160))
         return MediaIndexer.passages(text).enumerated().map { offset, passage in
             MediaIndexer.TextItem(text: passage, id: source + ":passage:\(offset)", sourceID: source, title: title, anchor: "note:\(note.id.rawValue):passage:\(offset)", fingerprint: hash)
         }
+    }
+
+    /// Index ids of the image segments for every `<img src>` in a note's
+    /// fields: the media pass stores each picture as `media:<name>:image`.
+    nonisolated static func imageSegmentIDs(in fields: String) -> [String] {
+        guard fields.contains("<img") else { return [] }
+        let pattern = try! NSRegularExpression(pattern: #"<img\b[^>]*?\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))"#, options: [.caseInsensitive])
+        let ns = fields as NSString
+        var ids: [String] = []
+        for match in pattern.matches(in: fields, range: NSRange(location: 0, length: ns.length)) {
+            guard let range = (1...3).map({ match.range(at: $0) }).first(where: { $0.location != NSNotFound }) else { continue }
+            var name = ns.substring(with: range)
+                .replacingOccurrences(of: "&amp;", with: "&")
+                .replacingOccurrences(of: "&quot;", with: "\"")
+                .replacingOccurrences(of: "&#39;", with: "'")
+            name = name.removingPercentEncoding ?? name
+            guard !name.contains("://"), !name.hasPrefix("data:"), !name.hasPrefix("/") else { continue }
+            let id = "media:\(name):image"
+            if !ids.contains(id) { ids.append(id) }
+        }
+        return ids
     }
 
     private func scanMedia(index: RetrievalIndex, worker: MediaIndexer, context: ProfileContext) async throws {

@@ -35,6 +35,18 @@ struct RetrievalIndexTests {
         for page in 0..<3 { try await index.upsert(.init(id: "page:\(page)", sourceID: "pdf", title: "Book", text: "calcium channel blocker", anchor: "page:\(page)", fingerprint: "one")) }
         #expect(try await index.search("\"calcium\" OR (blocker*)").count == 1)
     }
+    @Test func keywordHitsCarryTheirRankAndTextsReadBack() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let index = try RetrievalIndex(url: directory.appendingPathComponent("index.sqlite"))
+        try await index.upsert(.init(id: "media:t.png:image", sourceID: "media:t.png", title: "t.png", text: "Lipid lowering\nAlirocumab", anchor: "image", fingerprint: "a"))
+        try await index.upsert(.init(id: "note:1:passage:0", sourceID: "note:1", title: "Fibrates", text: "Fibrates\nIn the image: Alirocumab", anchor: "note:1:passage:0", fingerprint: "b"))
+        let hits = try await index.search("alirocumab", filter: RetrievalFilter(sourcePrefixes: ["note:"]))
+        #expect(hits.map(\.segment.sourceID) == ["note:1"])
+        #expect(hits.first?.lexicalRank == 0)
+        let texts = try await index.segmentTexts(["media:t.png:image", "media:missing.png:image"])
+        #expect(texts == ["media:t.png:image": "Lipid lowering\nAlirocumab"])
+    }
     @Test func passagesCoverTailAndOverlap() {
         let text = String(repeating: "a", count: 2000) + "TAIL"
         let passages = MediaIndexer.passages(text, width: 500, overlap: 100)

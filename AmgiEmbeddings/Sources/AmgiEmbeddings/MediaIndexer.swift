@@ -208,8 +208,16 @@ public actor MediaIndexer {
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
     private nonisolated static func cacheName(_ id: String) -> String { SHA256.hash(data: Data(id.utf8)).map { String(format: "%02x", $0) }.joined() }
-    private nonisolated static func ocr(_ image: CGImage) throws -> String {
-        let request = VNRecognizeTextRequest(); request.recognitionLevel = .accurate; request.usesLanguageCorrection = true
+    /// Accurate recognition first, fast if that fails. The accurate model
+    /// can fail to load on some systems (seen on macOS 27.2: every request
+    /// throws an e5rt / CRImageReaderError), which used to leave every image
+    /// unindexed; the fast recognizer is a separate model and still reads it.
+    nonisolated static func ocr(_ image: CGImage) throws -> String {
+        do { return try recognize(image, level: .accurate) }
+        catch { return try recognize(image, level: .fast) }
+    }
+    private nonisolated static func recognize(_ image: CGImage, level: VNRequestTextRecognitionLevel) throws -> String {
+        let request = VNRecognizeTextRequest(); request.recognitionLevel = level; request.usesLanguageCorrection = true
         try VNImageRequestHandler(cgImage: image).perform([request])
         return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
     }

@@ -459,14 +459,19 @@ package final class SemanticNoteIndex {
 
     }
 
-    /// Top-k note ids close in meaning to `query`, strongest first. nil ⇒
-    /// engine or index unusable right now.
+    /// Top-k note ids for `query`, strongest first: notes whose indexed
+    /// text contains the words (including text recognized in their images,
+    /// which Browse's direct search cannot see), then notes close in
+    /// meaning. nil ⇒ engine or index unusable right now.
     ///
-    /// Two cuts, after DigUp (same EmbeddingGemma 2 model): a note must stand
-    /// out from the collection by `gate` standard deviations for this query,
-    /// and reach `ratio` of the strongest note's strength. Rank fusion alone
-    /// always returns a "best" few even when nothing is close; the gate gives
-    /// an honest "nothing", the ratio drops the long weak tail.
+    /// Meaning matches take two cuts, after DigUp (same EmbeddingGemma 2
+    /// model): a note must stand out from the collection by `gate` standard
+    /// deviations for this query, and reach `ratio` of the strongest note's
+    /// strength. Rank fusion alone always returns a "best" few even when
+    /// nothing is close; the gate gives an honest "nothing", the ratio drops
+    /// the long weak tail. A keyword match skips both cuts: it is evidence
+    /// on its own, and a single rare word (a drug name) is exactly where an
+    /// embedding is weakest.
     func search(
         _ query: String,
         topK: Int = 50,
@@ -474,23 +479,43 @@ package final class SemanticNoteIndex {
         ratio: Float = 0.5
     ) async -> [Int64]? {
         do {
-            // Meaning only: Browse's direct hits already cover exact words, so
-            // the keyword pass would be duplicate work on every keystroke.
             let hits = try await CollectionRetrievalCoordinator.shared.search(
-                query, limit: topK, filter: RetrievalFilter(sourcePrefixes: ["note:"]), lexical: false
+                query, limit: topK, filter: RetrievalFilter(sourcePrefixes: ["note:"]), lexical: true
             )
-            let scored = hits.compactMap { hit -> (id: Int64, strength: Float)? in
+            let notes = hits.compactMap { hit -> (id: Int64, hit: RetrievalHit)? in
                 guard hit.segment.sourceID.hasPrefix("note:"),
-                      let id = Int64(hit.segment.sourceID.dropFirst(5)),
-                      let strength = hit.semanticStrength, strength >= gate else { return nil }
-                return (id, strength)
+                      let id = Int64(hit.segment.sourceID.dropFirst(5)) else { return nil }
+                return (id, hit)
             }
-            guard let top = scored.map(\.strength).max() else { return [] }
-            return scored
+            let keyword = notes
+                .filter { $0.hit.lexicalRank != nil && Self.says(query, in: $0.hit.segment.text) }
+                .sorted { $0.hit.score > $1.hit.score }
+                .map(\.id)
+            let meaning = notes.compactMap { note -> (id: Int64, strength: Float)? in
+                guard note.hit.lexicalRank == nil, let strength = note.hit.semanticStrength, strength >= gate else { return nil }
+                return (note.id, strength)
+            }
+            let top = meaning.map(\.strength).max() ?? 0
+            let close = meaning
                 .filter { $0.strength >= top * ratio }
                 .sorted { $0.strength > $1.strength }
                 .map(\.id)
+            var seen = Set<Int64>()
+            return (keyword + close).filter { seen.insert($0).inserted }
         } catch { return nil }
+    }
+
+    /// Whether every word of `query` appears in what the card itself says
+    /// — its fields and image text, not the "Tags:"/"Decks:" lines the index
+    /// appends. The index ORs words and covers those lines, so without this
+    /// "pharmacology" would pull in every note of that deck.
+    nonisolated static func says(_ query: String, in passage: String) -> Bool {
+        let fold: (String) -> String = { $0.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil) }
+        var content = passage
+        if let tags = content.range(of: "\nTags: ", options: .backwards) { content = String(content[..<tags.lowerBound]) }
+        let text = fold(content)
+        let words = query.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+        return !words.isEmpty && words.allSatisfy { text.contains(fold($0)) }
     }
 
     /// Groups of near-duplicate texts (cosine ≥ threshold). Scope-limited:

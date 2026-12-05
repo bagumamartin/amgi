@@ -367,9 +367,9 @@ struct BrowseListColumn: View {
 
     @ViewBuilder
     private var statefulContent: some View {
-        // Only the row list renders "Suggested"; the grid and table would
-        // draw an empty pane for a search that has suggestions alone.
-        let showsSuggestions = display == .rows && !model.visibleSuggestedIDs.isEmpty
+        // The table has no "Suggested" section; it would draw an empty pane
+        // for a search that has suggestions alone.
+        let showsSuggestions = display != .table && !model.visibleSuggestedIDs.isEmpty
         if model.ids.isEmpty && !showsSuggestions && !model.isLoading {
             emptyState
         } else {
@@ -1043,7 +1043,11 @@ extension BrowseListColumn {
 
     @ViewBuilder
     var tileScroll: some View {
+        let suggested = model.hasMorePages ? [] : model.visibleSuggestedIDs
         ScrollView {
+            if !suggested.isEmpty && !loadedIDs.isEmpty {
+                tileHeader("Matches", count: model.ids.count)
+            }
             Group {
                 if display == .grid {
                     LazyVGrid(
@@ -1075,6 +1079,34 @@ extension BrowseListColumn {
             if model.hasMorePages || model.isLoading {
                 ProgressView().padding()
             }
+            if !suggested.isEmpty {
+                // Mail's layout, as in the row list: what matched, then what
+                // is close in meaning (or only says it in an image).
+                tileHeader("Suggested", count: nil)
+                LazyVGrid(
+                    columns: Array(
+                        repeating: GridItem(.flexible(), spacing: Self.tileSpacing, alignment: .top),
+                        count: columnCount
+                    ),
+                    spacing: Self.tileSpacing
+                ) {
+                    ForEach(suggested, id: \.self) { id in
+                        if let note = model.suggestedNote(at: id) {
+                            CardTile(
+                                model: model,
+                                id: id,
+                                note: note,
+                                fixedAspect: display == .grid,
+                                isDarkMode: colorScheme == .dark,
+                                isSelected: nil,
+                                idIsNote: true
+                            )
+                            .onTapGesture { activateSuggestedTile(id) }
+                        }
+                    }
+                }
+                .padding(Self.tileSpacing)
+            }
         }
         .scrollDismissesKeyboard(.immediately)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
@@ -1098,6 +1130,24 @@ extension BrowseListColumn {
         )
         .onTapGesture { activateTile(id) }
         .onAppear { Task { await model.loadMoreIfNeeded(index: index) } }
+    }
+
+    private func tileHeader(_ title: LocalizedStringKey, count: Int?) -> some View {
+        resultsHeader(title, count: count)
+            .amgiFont(.caption)
+            .foregroundStyle(palette.textSecondary)
+            .padding(.horizontal, Self.tileSpacing)
+            .padding(.top, Self.tileSpacing)
+    }
+
+    /// A suggestion is always a note, whatever the list's mode.
+    private func activateSuggestedTile(_ id: Int64) {
+        guard !selectionState.isSelectMode else { return }
+        Task {
+            await model.focus(noteID: id)
+            onOpenDetail?()
+            onRequestDetails?()
+        }
     }
 
     private func activateTile(_ id: Int64) {
@@ -1172,6 +1222,10 @@ private struct CardTile: View {
     let isDarkMode: Bool
     /// Nil outside select mode.
     let isSelected: Bool?
+    /// Suggestions carry note ids even in Cards mode.
+    var idIsNote: Bool? = nil
+
+    private var isNoteID: Bool { idIsNote ?? (model.mode == .notes) }
 
     @State private var image: PlatformImage?
 
@@ -1196,7 +1250,7 @@ private struct CardTile: View {
             }
         }
         .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .task(id: "\(id)-\(note?.mod ?? 0)-\(isDarkMode)-\(model.mode.rawValue)") {
+        .task(id: "\(id)-\(note?.mod ?? 0)-\(isDarkMode)-\(model.mode.rawValue)-\(isNoteID)") {
             await load()
         }
     }
@@ -1250,7 +1304,7 @@ private struct CardTile: View {
 
     private func load() async {
         let cardID: CardID?
-        if model.mode == .cards {
+        if !isNoteID {
             cardID = CardID(id)
         } else {
             cardID = await model.firstCardID(for: NoteID(id))

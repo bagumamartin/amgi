@@ -376,6 +376,8 @@ struct BrowseSearchTests {
                 log.record(query)
                 return []
             }
+            // The background corpus read for suggestions, not a search.
+            $0.noteClient.searchAll = { _, _ in [] }
             $0.deckClient.fetchAll = { [] }
             $0.tagClient.getAllTags = { [] }
             $0.tagClient.tagTree = {
@@ -489,5 +491,17 @@ struct BrowsePresenceTests {
             presence.accessibilityLabel
                 == "Fully suspended, Partially buried, All Red flags, Some Blue flags"
         )
+    }
+}
+
+@Suite("Semantic index: keyword suggestions")
+struct SemanticKeywordTests {
+    @Test("a keyword suggestion needs every word in the card's own text, not its tags or decks")
+    func says() {
+        let passage = "Fibrates\nIn the image: Lower LDL: alirocumab keeps LDL receptors working.\nTags: lipids\nDecks: Pharmacology::00. Drugs Classified"
+        #expect(SemanticNoteIndex.says("Alirocumab", in: passage))
+        #expect(SemanticNoteIndex.says("LDL receptors", in: passage))
+        #expect(!SemanticNoteIndex.says("pharmacology", in: passage))
+        #expect(!SemanticNoteIndex.says("alirocumab statin", in: passage))
     }
 }
