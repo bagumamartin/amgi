@@ -647,9 +647,12 @@ client ──stdio──> Ijuka.app/Contents/MacOS/ijuka-mcp ──unix socket�
   strictly per request — malformed fails closed. Written by the settings pane
   (`MCPServerSettingsView`), which posts `.amgiMCPSettingsChanged`.
 - **Helper** (`Sources/IjukaMCP`, target `IjukaMCPHelper`, embedded at
-  `Contents/MacOS/ijuka-mcp`): a ~150-line stdio↔socket forwarder. Plain
+  `Contents/MacOS/ijuka-mcp`): a stdio↔socket forwarder. Plain
   Foundation/Darwin only — no engine, no tool code, never opens the
-  collection. It is the only unsandboxed binary in the bundle (no
+  collection. One frame rewrite: an `add_media_file` call is read here
+  (the client's file access, not the sandbox's) and forwarded as
+  `add_media_data` with the bytes, since the app cannot open paths in the
+  agent's Downloads or temp folders. It is the only unsandboxed binary in the bundle (no
   entitlements; Hardened Runtime comes from the project setting). If the
   socket does not answer it launches the app with `--mcp-background` via
   NSWorkspace (activation off) and waits ~20 s for the socket.

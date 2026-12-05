@@ -2,6 +2,10 @@
 // Contents/MacOS/ijuka-mcp.
 //
 // It holds no engine and no tool code, and it never opens the collection.
+// One exception, at the frame level: `add_media_file` names a path on the
+// client's machine, which the sandboxed app cannot open. The helper runs
+// with the client's own file access, so it reads that file and sends the
+// bytes as `add_media_data` instead (see `MediaPathInliner`).
 // Its only job is to forward MCP frames between the client's stdio and the
 // app's Unix socket (mcp.sock in the app-group container), launching the app
 // in the background first if the socket does not answer. The app is the
@@ -19,7 +23,7 @@ let socketFileName = "mcp.sock"
 let appGroupIdentifier = "group.com.bagumamartin.ijuka"
 let backgroundLaunchArgument = "--mcp-background"
 let launchWaitSeconds: TimeInterval = 20
-let version = "1.5.0"
+let version = "1.6.0"
 
 func stderr(_ message: String) {
     FileHandle.standardError.write(Data(("ijuka-mcp: \(message)\n").utf8))
@@ -287,6 +291,40 @@ enum Session {
 }
 Session.socketFD = firstFD
 
+/// Turns an `add_media_file` call into `add_media_data`, reading the file
+/// here: the agent names a file in its own Downloads or temp folder, which
+/// the sandboxed app is not allowed to read. Any frame it can't rewrite
+/// (not that tool, unreadable, too large) passes through unchanged and the
+/// app answers it as before.
+enum MediaPathInliner {
+    static let maxBytes = 20 * 1024 * 1024
+
+    static func rewrite(_ line: [UInt8]) -> [UInt8] {
+        guard line.count < 64 * 1024,
+              var object = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
+              object["method"] as? String == "tools/call",
+              var params = object["params"] as? [String: Any],
+              params["name"] as? String == "add_media_file",
+              let arguments = params["arguments"] as? [String: Any],
+              let rawPath = arguments["file_path"] as? String
+        else { return line }
+        let url = URL(fileURLWithPath: (rawPath as NSString).expandingTildeInPath)
+        guard let size = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
+              size.isRegularFile == true, let bytes = size.fileSize, bytes > 0, bytes <= maxBytes,
+              let data = try? Data(contentsOf: url)
+        else { return line }
+        let desired = (arguments["desired_name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        params["name"] = "add_media_data"
+        params["arguments"] = [
+            "filename": desired ?? url.lastPathComponent,
+            "data_base64": data.base64EncodedString(),
+        ]
+        object["params"] = params
+        guard let rewritten = try? JSONSerialization.data(withJSONObject: object) else { return line }
+        return Array(rewritten) + [0x0A]
+    }
+}
+
 /// Splits a byte stream into newline-terminated frames.
 struct LineBuffer {
     private var pending: [UInt8] = []
@@ -339,7 +377,7 @@ Thread.detachNewThread {
         if n <= 0 { exit(0) }
         for line in lines.append(buffer[0..<n]) {
             Session.remember(line)
-            Session.send(line)
+            Session.send(MediaPathInliner.rewrite(line))
         }
     }
 }
