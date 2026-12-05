@@ -145,7 +145,13 @@ package struct SyncAction: Equatable {
         guard let toast else { return }
         @Dependency(\.syncCoordinator) var coordinator
         toast.presentSyncing()
-        Task { await coordinator.startSync() }
+        Task {
+            await coordinator.startSync()
+            // The optimistic toast above is only cleared by a state change.
+            // A tap that started nothing (collection closing, media abort
+            // draining) changes no state, so settle it against the real one.
+            toast.settle(on: coordinator.state)
+        }
     }
 
     package static func == (lhs: SyncAction, rhs: SyncAction) -> Bool {

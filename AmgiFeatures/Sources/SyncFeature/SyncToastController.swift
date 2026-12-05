@@ -43,6 +43,17 @@ final class SyncToastController {
         }
     }
 
+    /// Drops the optimistic "Syncing…" toast when the coordinator isn't
+    /// actually syncing after a tap. A finished outcome toast is left alone.
+    func settle(on state: SyncCoordinator.SyncState) {
+        switch state {
+        case .syncing, .syncingMedia:
+            handle(state)
+        default:
+            if case .progress = toast { toast = nil }
+        }
+    }
+
     /// Whether a state should pull up the sync sheet for the user.
     static func needsAttention(_ state: SyncCoordinator.SyncState) -> Bool {
         switch state {

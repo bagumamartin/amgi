@@ -323,6 +323,55 @@ struct SyncCoordinatorTests {
         }
     }
 
+    /// Tapping Sync while a quiet automatic sync is running used to leave
+    /// the toast on "Syncing…" forever: the tap bailed ("already in
+    /// progress") and the automatic sync never touched `state`. The tap now
+    /// follows the running sync, then chains the media half it asked for.
+    @Test @MainActor
+    func manualTapFollowsRunningAutomaticSync() async throws {
+        let credentials = stageTestEndpoint()
+        try? KeychainHelper.saveHostKey("test-host-key")
+        defer { restoreCredentials(credentials) }
+        let gate = SyncGate()
+        let fullSyncs = SyncCounter()
+        try await withDependencies {
+            $0.appStorageKeyFormatWarningEnabled = false
+            $0.syncClient.syncCollection = {
+                await gate.wait()
+                return SyncSummary(cardsPushed: 1, cardsPulled: 0)
+            }
+            $0.syncClient.sync = {
+                await fullSyncs.increment()
+                return SyncSummary(cardsPushed: 0, cardsPulled: 0)
+            }
+            $0.syncClient.mediaSyncStatus = { MediaSyncStatus(active: false, progress: nil) }
+        } operation: {
+            let coordinator = SyncCoordinator(mediaPollInterval: .milliseconds(10))
+            let automatic = Task { await coordinator.runScheduledCollectionSync() }
+            while !(await gate.isWaiting) { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(coordinator.state == .idle)
+
+            await coordinator.startSync()
+            guard case .syncing = coordinator.state else {
+                Issue.record("tap during automatic sync should show progress, got \(coordinator.state)")
+                return
+            }
+
+            await gate.open()
+            _ = await automatic.value
+            let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+            while ContinuousClock.now < deadline {
+                if case .success = coordinator.state { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            guard case .success = coordinator.state else {
+                Issue.record("expected .success, got \(coordinator.state)")
+                return
+            }
+            #expect(await fullSyncs.value == 1)
+        }
+    }
+
     @Test @MainActor
     func appendLogIncrementsAndOrders() {
         withDependencies {
@@ -360,4 +409,26 @@ private actor AsyncFlag {
     func set() {
         value = true
     }
+}
+
+private actor SyncGate {
+    private var continuation: CheckedContinuation<Void, Never>?
+    private var opened = false
+    var isWaiting: Bool { continuation != nil }
+
+    func wait() async {
+        guard !opened else { return }
+        await withCheckedContinuation { continuation = $0 }
+    }
+
+    func open() {
+        opened = true
+        continuation?.resume()
+        continuation = nil
+    }
+}
+
+private actor SyncCounter {
+    private(set) var value = 0
+    func increment() { value += 1 }
 }

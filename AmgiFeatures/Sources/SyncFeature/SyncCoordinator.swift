@@ -44,6 +44,12 @@ package final class SyncCoordinator {
     /// advisory — the in-flight FFI call still runs to completion, so the
     /// task handle has to stay put to keep the re-entry gate shut.
     @ObservationIgnored private var isCancelling = false
+    /// Set when the user taps Sync while a quiet automatic sync is already
+    /// running. The tap can't start a second sync, so it adopts the running
+    /// one: progress and the outcome are shown as if the tap had started it.
+    /// Without this the toast showed "Syncing…" and nothing ever cleared it,
+    /// because automatic syncs never touch `state`.
+    @ObservationIgnored private var userJoinedActiveSync = false
     #if os(iOS)
     @ObservationIgnored private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
     #endif
@@ -229,7 +235,16 @@ package final class SyncCoordinator {
             return Task<SyncExecutionResult, Never> { .cancelled }
         }
         guard activeTask == nil, mediaAbortTask == nil else {
-            appendLog("Sync already in progress", level: .warning)
+            if !automatic, activeTask != nil, !isCancelling, mediaAbortTask == nil {
+                userJoinedActiveSync = true
+                switch state {
+                case .syncing, .syncingMedia: break
+                default: state = .syncing(message: "Syncing\u{2026}")
+                }
+                appendLog("Sync already in progress — following it")
+            } else {
+                appendLog("Sync already in progress", level: .warning)
+            }
             return Task<SyncExecutionResult, Never> { .cancelled }
         }
 
@@ -278,10 +293,15 @@ package final class SyncCoordinator {
             state = .syncing(message: "Connecting…")
         }
         appendLog(automatic ? "Automatic collection sync requested" : "Starting sync")
+        userJoinedActiveSync = false
 
         let task = Task { [weak self] () -> SyncExecutionResult in
             guard let self else { return .cancelled }
+            /// Whether the outcome belongs on screen: a manual sync, or an
+            /// automatic one the user tapped Sync during.
+            var showsOutcome: Bool { !automatic || self.userJoinedActiveSync }
             defer {
+                self.userJoinedActiveSync = false
                 self.activeSyncIncludesMedia = false
                 if self.mediaAbortTask == nil {
                     self.endBackgroundExecutionIfNeeded()
@@ -323,7 +343,11 @@ package final class SyncCoordinator {
                 self.needsFullSyncFlag = false
                 self.clearDirty(through: expectedDirtyGeneration)
                 self.collectionStore.invalidateAll(origin: .remoteSync)
-                if automatic {
+                // A tap that joined a collection-only automatic sync still
+                // asked for media: chain a full sync below instead of
+                // reporting success for half the job.
+                let chainsFullSync = automatic && self.userJoinedActiveSync && !includeMedia
+                if !showsOutcome || chainsFullSync {
                     self.appendLog(
                         mediaFailure.map { "Automatic collection sync complete; media skipped (\($0))" }
                             ?? "Automatic collection sync complete"
@@ -338,7 +362,10 @@ package final class SyncCoordinator {
                 try Task.checkCancellation()
                 self.activeTask = nil
                 self.isCancelling = false
-                if self.dirtyGeneration > expectedDirtyGeneration {
+                if chainsFullSync {
+                    self.userJoinedActiveSync = false
+                    _ = self.beginSync(includeMedia: true, automatic: false)
+                } else if self.dirtyGeneration > expectedDirtyGeneration {
                     self.resumeAutomaticSyncIfNeeded(reason: "Changes arrived during sync")
                 }
                 if let mediaFailure {
@@ -372,7 +399,7 @@ package final class SyncCoordinator {
             } catch let error as SyncError where error == .authFailed {
                 self.appendLog("Authentication failed", level: .error)
                 self.requiresLogin = true
-                if !automatic {
+                if showsOutcome {
                     self.state = .error("Authentication failed — please sign in again")
                 }
                 self.activeTask = nil
@@ -387,7 +414,7 @@ package final class SyncCoordinator {
                 // A cancelled sync shouldn't surface as a failure.
                 guard !self.finishCancellationIfNeeded() else { return .cancelled }
                 self.appendLog("Sync failed: \(error.localizedDescription)", level: .error)
-                if !automatic {
+                if showsOutcome {
                     self.state = .error(error.localizedDescription)
                 }
                 return .failed(error.localizedDescription)
